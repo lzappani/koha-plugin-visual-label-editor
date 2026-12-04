@@ -1,0 +1,638 @@
+(() => {
+    "use strict";
+
+    const bootstrapNode = document.getElementById("vle-bootstrap");
+    const boot = JSON.parse(bootstrapNode.value || "{}");
+    const $ = (id) => document.getElementById(id);
+    const fonts = [
+        ["H", "Helvetica"], ["HB", "Helvetica negrita"], ["HO", "Helvetica cursiva"], ["HBO", "Helvetica negrita cursiva"],
+        ["TR", "Times Roman"], ["TB", "Times negrita"], ["TI", "Times cursiva"], ["TBI", "Times negrita cursiva"],
+        ["C", "Courier"], ["CB", "Courier negrita"], ["CO", "Courier cursiva"], ["CBO", "Courier negrita cursiva"],
+    ];
+    const contentFieldLabels = {
+        title: "Título",
+        author: "Autor",
+        itemcallnumber: "Signatura topográfica",
+        barcode: "Inventario / código de barras",
+        itemtype: "Tipo de material",
+        isbn: "ISBN",
+        issn: "ISSN",
+        homebranch: "Biblioteca de origen",
+        holdingbranch: "Biblioteca actual",
+    };
+    const unitToPoint = { POINT: 1, AGATE: 5.1428571, INCH: 72, MM: 2.83464567, CM: 28.3464567 };
+    const fontCss = {
+        H: ["Arial, Helvetica, sans-serif", "400", "normal"],
+        HB: ["Arial, Helvetica, sans-serif", "700", "normal"],
+        HO: ["Arial, Helvetica, sans-serif", "400", "italic"],
+        HBO: ["Arial, Helvetica, sans-serif", "700", "italic"],
+        TR: ["Times New Roman, serif", "400", "normal"],
+        TB: ["Times New Roman, serif", "700", "normal"],
+        TI: ["Times New Roman, serif", "400", "italic"],
+        TBI: ["Times New Roman, serif", "700", "italic"],
+        C: ["Courier New, monospace", "400", "normal"],
+        CB: ["Courier New, monospace", "700", "normal"],
+        CO: ["Courier New, monospace", "400", "italic"],
+        CBO: ["Courier New, monospace", "700", "italic"],
+    };
+
+    const state = {
+        designId: 0,
+        config: defaultConfig(),
+        selectedBlockId: null,
+        sample: defaultSample(),
+        dirty: false,
+        overflowing: new Set(),
+        pointsPerPixel: 1,
+    };
+
+    function defaultSample() {
+        return {
+            title: "Título de ejemplo para comprobar el ajuste dentro de la etiqueta",
+            author: "Apellido, Nombre",
+            barcode: "000012345678",
+            itemcallnumber: "82-3 BOR",
+            itemtype: "Libro",
+            isbn: "978-950-00-0000-0",
+            homebranch: "Biblioteca escolar",
+            marc: { "245a": "Título de ejemplo", "100a": "Apellido, Nombre" },
+        };
+    }
+
+    function defaultConfig() {
+        return {
+            version: 1,
+            show_guides: false,
+            blocks: [
+                block("texto", "text", 5, 5, 90, 28, "{{title}}", { font: "HB", font_size: 8, min_font_size: 5, overflow: "shrink", max_lines: 2 }),
+                block("autor", "text", 5, 34, 90, 17, "{{author}}", { font_size: 7, min_font_size: 5, overflow: "ellipsis", max_lines: 1 }),
+                block("signatura", "text", 5, 54, 30, 35, "{{itemcallnumber}}", { font: "HB", font_size: 10, min_font_size: 6, overflow: "shrink", max_lines: 3, align: "center" }),
+                block("codigo", "barcode", 40, 55, 55, 34, "{{barcode}}", { show_value: true, font_size: 6, align: "center" }),
+            ],
+        };
+    }
+
+    function block(id, type, x, y, width, height, source, overrides = {}) {
+        return Object.assign({
+            id, type, x, y, width, height, source,
+            font: "H", font_size: 8, min_font_size: 5,
+            align: "left", overflow: "shrink", max_lines: 0,
+            show_value: false,
+        }, overrides);
+    }
+
+    function clone(value) { return JSON.parse(JSON.stringify(value)); }
+    function number(value, fallback = 0) { const n = Number(value); return Number.isFinite(n) ? n : fallback; }
+    function clamp(value, min, max) { return Math.min(max, Math.max(min, number(value, min))); }
+    function currentBlock() { return state.config.blocks.find((item) => item.id === state.selectedBlockId) || null; }
+    function currentTemplate() { return boot.templates.find((item) => Number(item.template_id) === Number($("template-select").value)); }
+    function currentProfile() { return boot.profiles.find((item) => Number(item.profile_id) === Number($("profile-select").value)); }
+
+    function populateSelect(select, items, valueKey, labelFn, emptyLabel) {
+        select.replaceChildren();
+        if (emptyLabel !== undefined) {
+            const option = document.createElement("option");
+            option.value = "0";
+            option.textContent = emptyLabel;
+            select.append(option);
+        }
+        items.forEach((item) => {
+            const option = document.createElement("option");
+            option.value = item[valueKey];
+            option.textContent = labelFn(item);
+            select.append(option);
+        });
+    }
+
+    function initializeSelects() {
+        populateSelect($("design-select"), boot.designs, "design_id", (x) => `${x.name || "Sin nombre"} (#${x.design_id})`, "Crear un diseño visual nuevo");
+        populateSelect($("template-select"), boot.templates, "template_id", (x) => `${x.template_code || "Plantilla"} — ${x.template_desc || ""}`);
+        populateSelect($("profile-select"), boot.profiles, "profile_id", (x) => `${x.printer_name || "Impresora"} — ${x.paper_bin || ""}`, "Sin perfil");
+        populateSelect($("batch-select"), boot.batches, "batch_id", (x) => `Lote #${x.batch_id}: ${x.description || "Sin descripción"} (${x._item_count || 0})`);
+        fonts.forEach(([value, label]) => {
+            const option = document.createElement("option");
+            option.value = value;
+            option.textContent = label;
+            $("prop-font").append(option);
+        });
+    }
+
+    function loadDesign(designId, force = false) {
+        if (!force && state.dirty && !window.confirm("Hay cambios sin guardar. ¿Desea descartarlos?")) {
+            $("design-select").value = String(state.designId || 0);
+            return;
+        }
+        const design = boot.designs.find((item) => Number(item.design_id) === Number(designId));
+        state.designId = design ? Number(design.design_id) : 0;
+        state.config = design?.config ? clone(design.config) : defaultConfig();
+        normalizeConfig();
+        state.selectedBlockId = state.config.blocks[0]?.id || null;
+
+        $("design-select").value = String(state.designId);
+        $("design-id-input").value = String(state.designId);
+        $("design-name").value = design?.name || "Nuevo diseño visual";
+        $("barcode-type").value = design?.barcode_type || "CODE39";
+        $("show-guides").checked = Boolean(state.config.show_guides);
+
+        if (design) {
+            $("template-select").value = String(design.template_id || boot.templates[0]?.template_id || "");
+            $("profile-select").value = String(design.profile_id || 0);
+        } else {
+            $("template-select").value = String(boot.templates[0]?.template_id || "");
+            const template = currentTemplate();
+            $("profile-select").value = String(template?.profile_id || 0);
+        }
+        setDirty(false);
+        renderAll();
+    }
+
+    function normalizeConfig() {
+        if (!Array.isArray(state.config.blocks)) state.config.blocks = [];
+        state.config.blocks.forEach((item, index) => {
+            // Conservar una copia antes de aplicar los valores por defecto. El
+            // mismo objeto no puede ser a la vez destino y última fuente de
+            // Object.assign: para entonces sus posiciones ya estarían pisadas.
+            const original = Object.assign({}, item);
+            Object.assign(item, block(`bloque-${index + 1}`, item.type || "text", 5, 5, 90, 20, item.source || "{{title}}"), original);
+            item.x = clamp(item.x, 0, 99);
+            item.y = clamp(item.y, 0, 99);
+            item.width = clamp(item.width, 1, 100 - item.x);
+            item.height = clamp(item.height, 1, 100 - item.y);
+        });
+    }
+
+    function renderAll() {
+        renderStageSize();
+        renderCanvas();
+        renderBlockList();
+        renderProperties();
+        $("block-count").textContent = state.config.blocks.length;
+    }
+
+    function physicalTemplate() {
+        const template = currentTemplate();
+        if (!template) return null;
+        const factor = unitToPoint[template.units] || 1;
+        let width = number(template.label_width) * factor;
+        let height = number(template.label_height) * factor;
+        const profile = currentProfile();
+        if (profile) {
+            const profileFactor = unitToPoint[profile.units] || 1;
+            width += number(profile.creep_horz) * profileFactor;
+            height += number(profile.creep_vert) * profileFactor;
+        }
+        return { template, width: Math.max(width, 1), height: Math.max(height, 1) };
+    }
+
+    function renderStageSize() {
+        const physical = physicalTemplate();
+        if (!physical) return;
+        const maxWidth = 560;
+        const maxHeight = 480;
+        const scale = Math.min(maxWidth / physical.width, maxHeight / physical.height);
+        const canvasWidth = Math.max(180, physical.width * scale);
+        const canvasHeight = Math.max(110, physical.height * scale);
+        $("label-canvas").style.width = `${canvasWidth}px`;
+        $("label-canvas").style.height = `${canvasHeight}px`;
+        state.pointsPerPixel = physical.width / canvasWidth;
+        $("template-name").textContent = physical.template.template_code || "Plantilla";
+        const mmWidth = physical.width / unitToPoint.MM;
+        const mmHeight = physical.height / unitToPoint.MM;
+        $("label-size").textContent = `${mmWidth.toFixed(1)} × ${mmHeight.toFixed(1)} mm`;
+        const capacity = number(physical.template.cols, 1) * number(physical.template.rows, 1);
+        $("start-label").max = String(Math.max(1, capacity));
+    }
+
+    function renderCanvas() {
+        const canvas = $("label-canvas");
+        canvas.replaceChildren();
+        state.overflowing.clear();
+        state.config.blocks.forEach((item) => {
+            const node = document.createElement("div");
+            node.className = "vle-canvas-block" + (item.id === state.selectedBlockId ? " is-selected" : "");
+            node.dataset.id = item.id;
+            Object.assign(node.style, {
+                left: `${item.x}%`, top: `${item.y}%`, width: `${item.width}%`, height: `${item.height}%`,
+            });
+
+            const value = resolveSource(item.source);
+            if (item.type === "barcode") {
+                const barcode = document.createElement("div");
+                barcode.className = "vle-canvas-barcode";
+                const bars = document.createElement("div");
+                bars.className = "vle-bars";
+                bars.title = value;
+                barcode.append(bars);
+                if (item.show_value) {
+                    const text = document.createElement("div");
+                    text.className = "vle-barcode-value";
+                    text.textContent = value;
+                    applyFont(text, item, item.font_size / state.pointsPerPixel);
+                    barcode.append(text);
+                }
+                node.append(barcode);
+            } else {
+                const text = document.createElement("div");
+                text.className = `vle-canvas-text overflow-${item.overflow}`;
+                text.textContent = value;
+                const initialPx = Math.max(4, item.font_size / state.pointsPerPixel);
+                applyFont(text, item, initialPx);
+                node.append(text);
+            }
+            const badge = document.createElement("span");
+            badge.className = "vle-overflow-badge";
+            badge.textContent = "Desborde";
+            node.append(badge);
+            const handle = document.createElement("span");
+            handle.className = "vle-resize-handle";
+            handle.setAttribute("aria-label", "Redimensionar bloque");
+            node.append(handle);
+            node.addEventListener("pointerdown", beginPointerAction);
+            node.addEventListener("click", (event) => {
+                event.stopPropagation();
+                selectBlock(item.id);
+            });
+            canvas.append(node);
+        });
+        canvas.onclick = () => selectBlock(null);
+        requestAnimationFrame(measureOverflow);
+    }
+
+    function applyFont(node, item, px) {
+        const style = fontCss[item.font] || fontCss.H;
+        node.style.fontFamily = style[0];
+        node.style.fontWeight = style[1];
+        node.style.fontStyle = style[2];
+        node.style.fontSize = `${px}px`;
+        node.style.textAlign = item.align;
+    }
+
+    function measureOverflow() {
+        document.querySelectorAll(".vle-canvas-block").forEach((node) => {
+            const item = state.config.blocks.find((candidate) => candidate.id === node.dataset.id);
+            const content = node.querySelector(".vle-canvas-text, .vle-barcode-value");
+            if (!item || !content) return;
+            const initialOverflow = content.scrollWidth > content.clientWidth + 1 || content.scrollHeight > content.clientHeight + 1;
+            if (item.type === "text" && item.overflow === "shrink" && initialOverflow) {
+                const minPx = Math.max(3, item.min_font_size / state.pointsPerPixel);
+                let size = parseFloat(content.style.fontSize);
+                while (size > minPx && (content.scrollWidth > content.clientWidth + 1 || content.scrollHeight > content.clientHeight + 1)) {
+                    size -= 0.5;
+                    content.style.fontSize = `${size}px`;
+                }
+            }
+            if (item.max_lines > 0 && item.type === "text") {
+                content.style.display = "-webkit-box";
+                content.style.webkitBoxOrient = "vertical";
+                content.style.webkitLineClamp = String(item.max_lines);
+            }
+            if (initialOverflow) {
+                node.classList.add("is-overflowing");
+                state.overflowing.add(item.id);
+            }
+        });
+        renderBlockList();
+    }
+
+    function renderBlockList() {
+        const list = $("block-list");
+        list.replaceChildren();
+        state.config.blocks.forEach((item) => {
+            const li = document.createElement("li");
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = (item.id === state.selectedBlockId ? "is-selected " : "") + (state.overflowing.has(item.id) ? "is-overflowing" : "");
+            const icon = document.createElement("span");
+            icon.className = "vle-block-icon";
+            icon.textContent = item.type === "barcode" ? "|||" : "T";
+            const copy = document.createElement("span");
+            const title = document.createElement("span");
+            title.className = "vle-block-title";
+            title.textContent = readableSource(item.source);
+            const type = document.createElement("span");
+            type.className = "vle-block-type";
+            type.textContent = item.type === "barcode" ? "Código de barras" : "Dato o texto";
+            copy.append(title, type);
+            button.append(icon, copy);
+            button.onclick = () => selectBlock(item.id);
+            li.append(button);
+            list.append(li);
+        });
+    }
+
+    function readableSource(source) {
+        const trimmed = humanizeSource(source).trim();
+        return trimmed.length > 32 ? `${trimmed.slice(0, 31)}…` : (trimmed || "Sin contenido");
+    }
+
+    function humanizeSource(source) {
+        return String(source || "")
+            .replace(/\{\{marc:(\d{3})([0-9A-Za-z])\}\}/g, (_all, tag, code) => `MARC ${tag} $${code}`)
+            .replace(/\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}/g, (_all, key) => contentFieldLabels[key] || "Dato de Koha");
+    }
+
+    function sourceDescriptor(source) {
+        const raw = String(source || "");
+        const matches = [...raw.matchAll(/\{\{marc:(\d{3})([0-9A-Za-z])\}\}|\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}/g)];
+        if (matches.length !== 1) {
+            return { kind: "fixed", text: humanizeSource(raw), prefix: "", suffix: "" };
+        }
+
+        const match = matches[0];
+        const kind = match[1] ? "marc" : match[3];
+        if (kind !== "marc" && !contentFieldLabels[kind]) {
+            return { kind: "fixed", text: humanizeSource(raw), prefix: "", suffix: "" };
+        }
+
+        return {
+            kind,
+            tag: match[1] || "245",
+            code: match[2] || "a",
+            prefix: raw.slice(0, match.index),
+            suffix: raw.slice(match.index + match[0].length),
+            text: "",
+        };
+    }
+
+    function renderProperties() {
+        const item = currentBlock();
+        $("empty-properties").hidden = Boolean(item);
+        $("block-properties").hidden = !item;
+        if (!item) return;
+        const descriptor = sourceDescriptor(item.source);
+        $("prop-content-field").value = descriptor.kind;
+        $("prop-marc-tag").value = descriptor.tag || "245";
+        $("prop-marc-code").value = descriptor.code || "a";
+        $("prop-fixed-text").value = descriptor.text || "";
+        $("prop-prefix").value = descriptor.prefix || "";
+        $("prop-suffix").value = descriptor.suffix || "";
+        $("prop-marc-row").hidden = descriptor.kind !== "marc";
+        $("prop-fixed-row").hidden = descriptor.kind !== "fixed";
+        $("prop-affix-details").hidden = descriptor.kind === "fixed";
+        if (descriptor.prefix || descriptor.suffix) $("prop-affix-details").open = true;
+        $("prop-x").value = item.x;
+        $("prop-y").value = item.y;
+        $("prop-width").value = item.width;
+        $("prop-height").value = item.height;
+        $("prop-font").value = item.font;
+        $("prop-font-size").value = item.font_size;
+        $("prop-min-font-size").value = item.min_font_size;
+        $("prop-align").value = item.align;
+        $("prop-overflow").value = item.overflow;
+        $("prop-max-lines").value = item.max_lines;
+        $("prop-show-value").checked = Boolean(item.show_value);
+        $("text-properties").hidden = item.type === "barcode";
+        $("show-value-row").hidden = item.type !== "barcode";
+    }
+
+    function sourceFromControls() {
+        const kind = $("prop-content-field").value;
+        if (kind === "fixed") return $("prop-fixed-text").value;
+
+        let token;
+        if (kind === "marc") {
+            const tag = $("prop-marc-tag").value.trim().match(/^\d{3}$/)?.[0] || "245";
+            const code = $("prop-marc-code").value.trim().match(/^[0-9A-Za-z]$/)?.[0] || "a";
+            token = `{{marc:${tag}${code}}}`;
+        } else {
+            token = `{{${kind}}}`;
+        }
+        return `${$("prop-prefix").value}${token}${$("prop-suffix").value}`;
+    }
+
+    function updateSourceFromControls() {
+        updateSelected("source", sourceFromControls());
+    }
+
+    function resolveSource(source) {
+        return String(source || "")
+            .replace(/\{\{marc:(\d{3})([0-9A-Za-z])\}\}/g, (_all, tag, code) => state.sample.marc?.[`${tag}${code}`] || "")
+            .replace(/\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}/g, (_all, key) => state.sample[key] ?? "");
+    }
+
+    function selectBlock(id) {
+        state.selectedBlockId = id;
+        renderCanvas();
+        renderProperties();
+        renderBlockList();
+    }
+
+    function addBlock(type) {
+        const id = uniqueId(type === "barcode" ? "codigo" : "texto");
+        const item = type === "barcode"
+            ? block(id, "barcode", 10, 60, 80, 30, "{{barcode}}", { show_value: true, align: "center", font_size: 6 })
+            : block(id, "text", 10, 10, 80, 20, "{{title}}", {});
+        state.config.blocks.push(item);
+        state.selectedBlockId = id;
+        setDirty(true);
+        renderAll();
+    }
+
+    function uniqueId(prefix) {
+        let counter = 1;
+        let id = prefix;
+        const ids = new Set(state.config.blocks.map((item) => item.id));
+        while (ids.has(id)) id = `${prefix}-${++counter}`;
+        return id;
+    }
+
+    function duplicateBlock() {
+        const item = currentBlock();
+        if (!item) return;
+        const copy = clone(item);
+        copy.id = uniqueId(`${item.id}-copia`);
+        copy.x = clamp(item.x + 3, 0, 100 - item.width);
+        copy.y = clamp(item.y + 3, 0, 100 - item.height);
+        state.config.blocks.push(copy);
+        state.selectedBlockId = copy.id;
+        setDirty(true);
+        renderAll();
+    }
+
+    function deleteBlock() {
+        if (!state.selectedBlockId) return;
+        const index = state.config.blocks.findIndex((item) => item.id === state.selectedBlockId);
+        state.config.blocks.splice(index, 1);
+        state.selectedBlockId = state.config.blocks[Math.max(0, index - 1)]?.id || null;
+        setDirty(true);
+        renderAll();
+    }
+
+    function updateSelected(property, value) {
+        const item = currentBlock();
+        if (!item) return;
+        item[property] = value;
+        item.x = clamp(item.x, 0, 99);
+        item.y = clamp(item.y, 0, 99);
+        item.width = clamp(item.width, 1, 100 - item.x);
+        item.height = clamp(item.height, 1, 100 - item.y);
+        setDirty(true);
+        renderCanvas();
+        renderBlockList();
+    }
+
+    function beginPointerAction(event) {
+        const node = event.currentTarget;
+        const item = state.config.blocks.find((candidate) => candidate.id === node.dataset.id);
+        if (!item) return;
+        event.preventDefault();
+        event.stopPropagation();
+        selectBlock(item.id);
+        const resizing = event.target.classList.contains("vle-resize-handle");
+        const canvasRect = $("label-canvas").getBoundingClientRect();
+        const start = { x: event.clientX, y: event.clientY, bx: item.x, by: item.y, bw: item.width, bh: item.height };
+        node.setPointerCapture(event.pointerId);
+        const move = (moveEvent) => {
+            const dx = (moveEvent.clientX - start.x) / canvasRect.width * 100;
+            const dy = (moveEvent.clientY - start.y) / canvasRect.height * 100;
+            if (resizing) {
+                item.width = clamp(start.bw + dx, 1, 100 - item.x);
+                item.height = clamp(start.bh + dy, 1, 100 - item.y);
+            } else {
+                item.x = clamp(start.bx + dx, 0, 100 - item.width);
+                item.y = clamp(start.by + dy, 0, 100 - item.height);
+            }
+            Object.assign(node.style, { left: `${item.x}%`, top: `${item.y}%`, width: `${item.width}%`, height: `${item.height}%` });
+            setDirty(true);
+            renderProperties();
+        };
+        const end = () => {
+            node.removeEventListener("pointermove", move);
+            node.removeEventListener("pointerup", end);
+            node.removeEventListener("pointercancel", end);
+            renderCanvas();
+        };
+        node.addEventListener("pointermove", move);
+        node.addEventListener("pointerup", end);
+        node.addEventListener("pointercancel", end);
+    }
+
+    async function loadSample() {
+        const batchId = $("batch-select").value;
+        if (!batchId) {
+            state.sample = defaultSample();
+            renderCanvas();
+            return;
+        }
+        const params = new URLSearchParams({ class: boot.plugin_class, method: "tool", action: "sample", batch_id: batchId });
+        try {
+            const response = await fetch(`${boot.run_url}?${params}`, { credentials: "same-origin", headers: { Accept: "application/json" } });
+            const payload = await response.json();
+            if (!response.ok || payload.error) throw new Error(payload.error || "No se pudo cargar la muestra");
+            state.sample = payload;
+        } catch (error) {
+            state.sample = defaultSample();
+            window.alert(`${error.message}. Se usará información de ejemplo.`);
+        }
+        renderCanvas();
+    }
+
+    function setDirty(value) {
+        state.dirty = value;
+        $("save-state").textContent = value ? "Cambios sin guardar" : "Guardado";
+        $("save-state").classList.toggle("is-dirty", value);
+    }
+
+    function bindProperty(id, property, parser = (value) => value) {
+        $(id).addEventListener("input", (event) => updateSelected(property, parser(event.target.value)));
+    }
+
+    function bindEvents() {
+        $("design-select").addEventListener("change", (event) => loadDesign(Number(event.target.value)));
+        $("template-select").addEventListener("change", () => { setDirty(true); renderAll(); });
+        $("profile-select").addEventListener("change", () => { setDirty(true); renderAll(); });
+        $("barcode-type").addEventListener("change", () => setDirty(true));
+        $("design-name").addEventListener("input", () => setDirty(true));
+        $("batch-select").addEventListener("change", loadSample);
+        $("show-guides").addEventListener("change", (event) => { state.config.show_guides = event.target.checked; setDirty(true); });
+        $("new-design").onclick = () => loadDesign(0);
+        $("add-text").onclick = () => addBlock("text");
+        $("add-barcode").onclick = () => addBlock("barcode");
+        $("duplicate-block").onclick = duplicateBlock;
+        $("delete-block").onclick = deleteBlock;
+        $("prop-content-field").addEventListener("change", (event) => {
+            if (event.target.value === "marc") {
+                $("prop-marc-tag").value = "245";
+                $("prop-marc-code").value = "a";
+            }
+            if (event.target.value === "fixed" && !$("prop-fixed-text").value) {
+                $("prop-fixed-text").value = "Texto";
+            }
+            updateSourceFromControls();
+            renderProperties();
+        });
+        ["prop-marc-tag", "prop-marc-code", "prop-fixed-text", "prop-prefix", "prop-suffix"].forEach((id) => {
+            $(id).addEventListener("input", updateSourceFromControls);
+        });
+        bindProperty("prop-x", "x", Number);
+        bindProperty("prop-y", "y", Number);
+        bindProperty("prop-width", "width", Number);
+        bindProperty("prop-height", "height", Number);
+        bindProperty("prop-font", "font");
+        bindProperty("prop-font-size", "font_size", Number);
+        bindProperty("prop-min-font-size", "min_font_size", Number);
+        bindProperty("prop-align", "align");
+        bindProperty("prop-overflow", "overflow");
+        bindProperty("prop-max-lines", "max_lines", Number);
+        $("prop-show-value").addEventListener("change", (event) => updateSelected("show_value", event.target.checked));
+
+        $("vle-form").addEventListener("submit", () => {
+            normalizeConfig();
+            $("config-json-input").value = JSON.stringify(state.config);
+            $("design-id-input").value = String(state.designId || 0);
+            // El envío navega a la respuesta POST. Si el estado siguiera
+            // marcado como modificado, el propio beforeunload impediría
+            // guardar el diseño en algunos navegadores.
+            setDirty(false);
+        });
+        $("download-pdf").onclick = () => {
+            if (!state.designId || !boot.designs.some((item) => Number(item.design_id) === state.designId)) {
+                window.alert("Guarde primero el diseño visual para generar el PDF.");
+                return;
+            }
+            if (state.dirty && !window.confirm("El PDF usará la última versión guardada. ¿Desea continuar?")) return;
+            const batchId = $("batch-select").value;
+            if (!batchId) { window.alert("Seleccione un lote con ejemplares."); return; }
+            const params = new URLSearchParams({
+                class: boot.plugin_class,
+                method: "tool",
+                action: "pdf",
+                design_id: String(state.designId),
+                batch_id: batchId,
+                start_label: $("start-label").value || "1",
+            });
+            window.open(`${boot.run_url}?${params}`, "_blank", "noopener");
+        };
+        document.addEventListener("keydown", (event) => {
+            if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+            if ((event.key === "Delete" || event.key === "Backspace") && currentBlock()) {
+                event.preventDefault();
+                deleteBlock();
+            }
+            const item = currentBlock();
+            if (!item || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+            event.preventDefault();
+            const step = event.shiftKey ? 1 : 0.2;
+            if (event.key === "ArrowLeft") item.x = clamp(item.x - step, 0, 100 - item.width);
+            if (event.key === "ArrowRight") item.x = clamp(item.x + step, 0, 100 - item.width);
+            if (event.key === "ArrowUp") item.y = clamp(item.y - step, 0, 100 - item.height);
+            if (event.key === "ArrowDown") item.y = clamp(item.y + step, 0, 100 - item.height);
+            setDirty(true);
+            renderAll();
+        });
+        window.addEventListener("beforeunload", (event) => {
+            if (!state.dirty) return;
+            event.preventDefault();
+            event.returnValue = "";
+        });
+    }
+
+    initializeSelects();
+    bindEvents();
+    const initial = Number(boot.selected_design_id || boot.designs[0]?.design_id || 0);
+    loadDesign(initial, true);
+    if (boot.batches.length) {
+        $("batch-select").value = String(boot.batches[0].batch_id);
+        loadSample();
+    }
+})();

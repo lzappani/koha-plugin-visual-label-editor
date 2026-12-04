@@ -1,0 +1,24 @@
+# Historial de cambios
+
+Este archivo registra los cambios visibles para quienes instalan o administran
+el plugin.
+
+## 0.3.0 — 2026-12-04
+
+- Integración visual con la navegación y los controles de Koha 24.11.
+- Diseños visuales almacenados exclusivamente en una tabla del plugin.
+- Lectura sin modificación de lotes, plantillas y perfiles nativos.
+- Edición por bloques de texto y códigos de barras.
+- Vista previa con datos de un ejemplar del lote seleccionado.
+- Ajuste, envoltura y recorte de contenido que excede el bloque.
+- Generación de PDF con las medidas de la plantilla y el perfil elegidos.
+- Accesos al editor desde el creador de etiquetas nativo.
+
+## 0.2.0 — 2026-12-04
+
+- Primera interfaz integrada con la intranet de Koha.
+- Acceso a recursos nativos del creador de etiquetas.
+
+## 0.1.1 — 2026-12-04
+
+- Prototipo funcional del editor visual.

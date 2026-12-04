@@ -1,0 +1,338 @@
+[% USE raw %]
+[% USE Koha %]
+[% SET footerjs = 1 %]
+    [% INCLUDE 'doc-head-open.inc' %]
+    <title>Editor visual de etiquetas &rsaquo; Creador de etiquetas &rsaquo; Catalogación &rsaquo; Koha</title>
+    [% INCLUDE 'doc-head-close.inc' %]
+    <link rel="stylesheet" href="[% PLUGIN_PATH | html %]/static/editor.css?v=[% asset_version | uri %]">
+</head>
+<body id="labels_visual-editor" class="tools labels">
+    [% WRAPPER 'header.inc' %]
+        [% INCLUDE 'cat-search.inc' %]
+    [% END %]
+
+    [% WRAPPER 'sub-header.inc' %]
+        [% WRAPPER breadcrumbs %]
+            [% WRAPPER breadcrumb_item %]
+                <a href="/cgi-bin/koha/cataloguing/cataloging-home.pl">Catalogación</a>
+            [% END %]
+            [% WRAPPER breadcrumb_item %]
+                <a href="/cgi-bin/koha/labels/label-home.pl">Creador de etiquetas</a>
+            [% END %]
+            [% WRAPPER breadcrumb_item bc_active=1 %]
+                <span>Editor visual</span>
+            [% END %]
+        [% END %]
+    [% END %]
+
+    <div class="main container-fluid">
+        <div class="row">
+            <div class="col-md-10 order-md-2 order-sm-1">
+                <main>
+                    [% INCLUDE 'labels-toolbar.inc' %]
+
+                    <div class="vle-title-row">
+                        <div>
+                            <h1>Editor visual de etiquetas</h1>
+                            <p class="vle-intro">Organice la información arrastrando y cambiando el tamaño de cada elemento sobre la etiqueta.</p>
+                        </div>
+                        <a class="btn btn-default" href="/cgi-bin/koha/labels/label-home.pl" target="_blank" rel="noopener">
+                            <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Creador nativo
+                        </a>
+                    </div>
+
+                    [% IF message %]
+                        <div class="alert alert-info" role="status">
+                            <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
+                            [% message | html %]
+                        </div>
+                    [% END %]
+                    [% IF error %]
+                        <div class="alert alert-warning" role="alert">
+                            <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+                            [% error | html %]
+                        </div>
+                    [% END %]
+
+                    <form id="vle-form" method="post" action="/cgi-bin/koha/plugins/run.pl" autocomplete="off">
+                        <input type="hidden" name="class" value="[% CLASS | html %]">
+                        <input type="hidden" name="method" value="tool">
+                        <input type="hidden" name="action" value="save">
+                        <input type="hidden" name="csrf_token" value="[% csrf_token | html %]">
+                        <input type="hidden" id="design-id-input" name="design_id" value="0">
+                        <input type="hidden" id="config-json-input" name="config_json" value="">
+
+                        <fieldset class="vle-setup">
+                            <legend>Diseño y datos de prueba</legend>
+                            <div class="row g-3">
+                                <div class="col-lg-3 col-md-6 vle-field">
+                                    <label for="design-select">Diseño visual del complemento</label>
+                                    <select id="design-select"></select>
+                                </div>
+                                <div class="col-lg-3 col-md-6 vle-field">
+                                    <label for="design-name">Nombre del diseño visual</label>
+                                    <input id="design-name" name="design_name" maxlength="191" required>
+                                </div>
+                                <div class="col-lg-3 col-md-6 vle-field">
+                                    <label for="template-select">Plantilla de hoja</label>
+                                    <select id="template-select" name="template_id" required></select>
+                                </div>
+                                <div class="col-lg-3 col-md-6 vle-field">
+                                    <label for="profile-select">Perfil de impresora</label>
+                                    <select id="profile-select" name="profile_id"></select>
+                                </div>
+                                <div class="col-lg-3 col-md-6 vle-field">
+                                    <label for="barcode-type">Tipo de código de barras</label>
+                                    <select id="barcode-type" name="barcode_type">
+                                        <option value="CODE39">Code 39</option>
+                                        <option value="CODE39MOD">Code 39 + módulo 43</option>
+                                        <option value="CODE39MOD10">Code 39 + módulo 10</option>
+                                        <option value="COOP2OF5">COOP 2 de 5</option>
+                                        <option value="EAN13">EAN-13</option>
+                                        <option value="INDUSTRIAL2OF5">Industrial 2 de 5</option>
+                                    </select>
+                                </div>
+                                <div class="col-lg-5 col-md-8 vle-field">
+                                    <label for="batch-select">Lote usado en la vista previa</label>
+                                    <select id="batch-select"></select>
+                                </div>
+                                <div class="col-lg-2 col-md-4 vle-field">
+                                    <label for="start-label">Comenzar en etiqueta</label>
+                                    <input id="start-label" type="number" min="1" step="1" value="1">
+                                </div>
+                                <div class="col-lg-2 vle-field vle-guide-field">
+                                    <label class="vle-check" for="show-guides">
+                                        <input id="show-guides" type="checkbox">
+                                        Dibujar bordes guía en el PDF
+                                    </label>
+                                </div>
+                            </div>
+                            <p class="hint vle-readonly-note">
+                                El complemento usa estos lotes, plantillas y perfiles únicamente para leer datos y generar el PDF; no los modifica.
+                            </p>
+                        </fieldset>
+
+                        <div class="btn-toolbar vle-toolbar" role="toolbar" aria-label="Acciones del editor">
+                            <div class="btn-group" role="group">
+                                <button type="button" id="new-design" class="btn btn-default">
+                                    <i class="fa-solid fa-plus" aria-hidden="true"></i> Nuevo diseño
+                                </button>
+                                <button type="button" id="add-text" class="btn btn-default">
+                                    <i class="fa-solid fa-font" aria-hidden="true"></i> Agregar dato o texto
+                                </button>
+                                <button type="button" id="add-barcode" class="btn btn-default">
+                                    <i class="fa-solid fa-barcode" aria-hidden="true"></i> Agregar código de barras
+                                </button>
+                            </div>
+                            <div class="btn-group" role="group">
+                                <a class="btn btn-default" href="/cgi-bin/koha/labels/label-edit-batch.pl?op=new" target="_blank" rel="noopener">
+                                    <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i> Crear lote en Koha
+                                </a>
+                                <button class="btn btn-default dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                                    Abrir recursos nativos
+                                </button>
+                                <ul class="dropdown-menu">
+                                    <li><a class="dropdown-item" href="/cgi-bin/koha/labels/label-manage.pl?label_element=batch" target="_blank" rel="noopener">Administrar lotes</a></li>
+                                    <li><hr class="dropdown-divider"></li>
+                                    <li><a class="dropdown-item" href="/cgi-bin/koha/labels/label-edit-template.pl?op=new" target="_blank" rel="noopener">Crear plantilla de hoja</a></li>
+                                    <li><a class="dropdown-item" href="/cgi-bin/koha/labels/label-manage.pl?label_element=template" target="_blank" rel="noopener">Administrar plantillas</a></li>
+                                    <li><a class="dropdown-item" href="/cgi-bin/koha/labels/label-edit-profile.pl?op=new" target="_blank" rel="noopener">Crear perfil de impresora</a></li>
+                                    <li><a class="dropdown-item" href="/cgi-bin/koha/labels/label-manage.pl?label_element=profile" target="_blank" rel="noopener">Administrar perfiles</a></li>
+                                </ul>
+                            </div>
+                            <div class="vle-toolbar-end">
+                                <span id="save-state" class="vle-save-state" aria-live="polite">Sin cambios</span>
+                                <button type="button" id="download-pdf" class="btn btn-default">
+                                    <i class="fa-solid fa-file-pdf" aria-hidden="true"></i> Previsualizar PDF
+                                </button>
+                                <button type="submit" class="btn btn-primary">
+                                    <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Guardar diseño
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="row g-3 vle-workspace">
+                            <div class="col-xl-8">
+                                <section class="card vle-stage-panel" aria-label="Vista previa de la etiqueta">
+                                    <div class="card-header vle-stage-toolbar">
+                                        <div>
+                                            <h2>Vista previa de la etiqueta</h2>
+                                            <span id="template-name">Sin plantilla</span>
+                                            <span aria-hidden="true"> · </span>
+                                            <span id="label-size"></span>
+                                        </div>
+                                        <span class="vle-drag-hint">
+                                            <i class="fa-solid fa-up-down-left-right" aria-hidden="true"></i>
+                                            Arrastre para mover; use el vértice para cambiar el tamaño
+                                        </span>
+                                    </div>
+                                    <div class="vle-stage-wrap">
+                                        <div id="label-canvas" class="vle-label-canvas" tabindex="0" aria-label="Lienzo de la etiqueta"></div>
+                                    </div>
+                                    <div class="card-footer vle-overflow-legend">
+                                        <span><i class="vle-dot vle-dot-ok"></i> El contenido cabe</span>
+                                        <span><i class="vle-dot vle-dot-warning"></i> Se ajustará al generar el PDF</span>
+                                    </div>
+                                </section>
+                            </div>
+
+                            <div class="col-xl-4">
+                                <aside class="vle-side-column">
+                                    <section class="card vle-panel vle-elements-panel">
+                                        <div class="card-header vle-panel-heading">
+                                            <h2>Elementos de la etiqueta</h2>
+                                            <span id="block-count" class="badge bg-secondary">0</span>
+                                        </div>
+                                        <div class="card-body">
+                                            <p class="hint">Seleccione un elemento para editarlo. El orden de la lista también será el orden de impresión.</p>
+                                            <ol id="block-list" class="vle-block-list"></ol>
+                                        </div>
+                                    </section>
+
+                                    <section class="card vle-panel vle-properties-panel">
+                                        <div class="card-header vle-panel-heading">
+                                            <h2>Editar elemento</h2>
+                                        </div>
+                                        <div class="card-body">
+                                            <div id="empty-properties" class="vle-empty-state">Seleccione un elemento de la lista o de la etiqueta.</div>
+                                            <div id="block-properties" hidden>
+                                                <div class="vle-field">
+                                                    <label for="prop-content-field">Dato que se mostrará</label>
+                                                    <select id="prop-content-field">
+                                                        <optgroup label="Datos del registro y del ejemplar">
+                                                            <option value="title">Título</option>
+                                                            <option value="author">Autor</option>
+                                                            <option value="itemcallnumber">Signatura topográfica</option>
+                                                            <option value="barcode">Inventario / código de barras</option>
+                                                            <option value="itemtype">Tipo de material</option>
+                                                            <option value="isbn">ISBN</option>
+                                                            <option value="issn">ISSN</option>
+                                                            <option value="homebranch">Biblioteca de origen</option>
+                                                            <option value="holdingbranch">Biblioteca actual</option>
+                                                        </optgroup>
+                                                        <optgroup label="Otras opciones">
+                                                            <option value="marc">Campo MARC</option>
+                                                            <option value="fixed">Texto fijo</option>
+                                                        </optgroup>
+                                                    </select>
+                                                </div>
+
+                                                <div id="prop-marc-row" class="row g-2" hidden>
+                                                    <div class="col-8 vle-field">
+                                                        <label for="prop-marc-tag">Etiqueta MARC</label>
+                                                        <input id="prop-marc-tag" type="text" inputmode="numeric" maxlength="3" placeholder="245">
+                                                    </div>
+                                                    <div class="col-4 vle-field">
+                                                        <label for="prop-marc-code">Subcampo</label>
+                                                        <input id="prop-marc-code" type="text" maxlength="1" placeholder="a">
+                                                    </div>
+                                                </div>
+
+                                                <div id="prop-fixed-row" class="vle-field" hidden>
+                                                    <label for="prop-fixed-text">Texto</label>
+                                                    <textarea id="prop-fixed-text" rows="3"></textarea>
+                                                </div>
+
+                                                <details id="prop-affix-details" class="vle-details">
+                                                    <summary>Agregar texto antes o después del dato</summary>
+                                                    <div class="row g-2">
+                                                        <div class="col-6 vle-field">
+                                                            <label for="prop-prefix">Texto anterior</label>
+                                                            <input id="prop-prefix" type="text">
+                                                        </div>
+                                                        <div class="col-6 vle-field">
+                                                            <label for="prop-suffix">Texto posterior</label>
+                                                            <input id="prop-suffix" type="text">
+                                                        </div>
+                                                    </div>
+                                                </details>
+
+                                                <details class="vle-details" open>
+                                                    <summary>Formato</summary>
+                                                    <div id="text-properties">
+                                                        <div class="row g-2">
+                                                            <div class="col-7 vle-field">
+                                                                <label for="prop-font">Fuente</label>
+                                                                <select id="prop-font"></select>
+                                                            </div>
+                                                            <div class="col-5 vle-field">
+                                                                <label for="prop-font-size">Tamaño (pt)</label>
+                                                                <input id="prop-font-size" type="number" min="3" max="72" step="0.5">
+                                                            </div>
+                                                            <div class="col-6 vle-field">
+                                                                <label for="prop-align">Alineación</label>
+                                                                <select id="prop-align">
+                                                                    <option value="left">Izquierda</option>
+                                                                    <option value="center">Centro</option>
+                                                                    <option value="right">Derecha</option>
+                                                                </select>
+                                                            </div>
+                                                            <div class="col-6 vle-field">
+                                                                <label for="prop-overflow">Si no entra</label>
+                                                                <select id="prop-overflow">
+                                                                    <option value="shrink">Reducir el texto</option>
+                                                                    <option value="wrap">Usar varias líneas</option>
+                                                                    <option value="ellipsis">Cortar con puntos</option>
+                                                                    <option value="clip">Recortar</option>
+                                                                </select>
+                                                            </div>
+                                                            <div class="col-6 vle-field">
+                                                                <label for="prop-min-font-size">Tamaño mínimo</label>
+                                                                <input id="prop-min-font-size" type="number" min="2" max="72" step="0.5">
+                                                            </div>
+                                                            <div class="col-6 vle-field">
+                                                                <label for="prop-max-lines">Máximo de líneas</label>
+                                                                <input id="prop-max-lines" type="number" min="0" max="50" step="1">
+                                                                <span class="hint">0 = automático</span>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                    <label id="show-value-row" class="vle-check" for="prop-show-value" hidden>
+                                                        <input id="prop-show-value" type="checkbox">
+                                                        Mostrar el número debajo del código
+                                                    </label>
+                                                </details>
+
+                                                <details class="vle-details">
+                                                    <summary>Posición y tamaño exactos</summary>
+                                                    <div class="row g-2">
+                                                        <div class="col-6 vle-field"><label for="prop-x">Izquierda (%)</label><input id="prop-x" type="number" min="0" max="100" step="0.1"></div>
+                                                        <div class="col-6 vle-field"><label for="prop-y">Arriba (%)</label><input id="prop-y" type="number" min="0" max="100" step="0.1"></div>
+                                                        <div class="col-6 vle-field"><label for="prop-width">Ancho (%)</label><input id="prop-width" type="number" min="1" max="100" step="0.1"></div>
+                                                        <div class="col-6 vle-field"><label for="prop-height">Alto (%)</label><input id="prop-height" type="number" min="1" max="100" step="0.1"></div>
+                                                    </div>
+                                                </details>
+
+                                                <div class="vle-property-actions">
+                                                    <button type="button" id="duplicate-block" class="btn btn-default btn-sm">
+                                                        <i class="fa-solid fa-copy" aria-hidden="true"></i> Duplicar
+                                                    </button>
+                                                    <button type="button" id="delete-block" class="btn btn-default btn-sm text-danger">
+                                                        <i class="fa-solid fa-trash" aria-hidden="true"></i> Eliminar
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </section>
+                                </aside>
+                            </div>
+                        </div>
+
+                    </form>
+
+                    <textarea id="vle-bootstrap" hidden>[% bootstrap_json | html %]</textarea>
+                </main>
+            </div>
+
+            <div class="col-md-2 order-sm-2 order-md-1">
+                <aside>
+                    [% INCLUDE 'cat-menu.inc' %]
+                </aside>
+            </div>
+        </div>
+
+    [% MACRO jsinclude BLOCK %]
+        <script src="[% PLUGIN_PATH | html %]/static/editor.js?v=[% asset_version | uri %]"></script>
+    [% END %]
+
+    [% INCLUDE 'intranet-bottom.inc' %]

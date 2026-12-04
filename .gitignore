@@ -39,3 +39,11 @@ inc/
 /.carmel/
 # cpanfile.snapshot should generally be ignored for library code, otherwise included
 # cpanfile.snapshot
+
+# Paquetes generados. Los artefactos instalables se publican en Releases.
+/dist/
+
+# Archivos locales de editores y del sistema operativo.
+.DS_Store
+.idea/
+.vscode/

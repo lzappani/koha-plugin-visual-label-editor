@@ -1,0 +1,22 @@
+use strict;
+use warnings;
+
+use FindBin qw($Bin);
+use Test::More;
+
+my $root = "$Bin/..";
+my $module = "$root/Koha/Plugin/Ar/Bibliotech/VisualLabelEditor.pm";
+
+open my $fh, '<:encoding(UTF-8)', $module
+    or die "No se pudo abrir $module: $!";
+my $source = do { local $/; <$fh> };
+close $fh;
+
+my ($version) = $source =~ /^our \$VERSION = '([^']+)';/m;
+ok( $version, 'el módulo declara una versión' );
+like( $version // '', qr/^\d+\.\d+\.\d+$/, 'la versión usa SemVer de tres componentes' );
+like( $source, qr/version\s*=>\s*\$VERSION/, 'los metadatos reutilizan la versión del módulo' );
+like( $source, qr/minimum_version\s*=>\s*'24\.11\.00\.000'/, 'la versión mínima de Koha está declarada' );
+like( $source, qr/namespace\s*=>\s*'visual_label_editor'/, 'el espacio de nombres es estable' );
+
+done_testing;

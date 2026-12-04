@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+    - name: Informe privado de seguridad
+      url: https://github.com/lzappani/koha-plugin-visual-label-editor/security/advisories/new
+      about: Informar una vulnerabilidad sin publicar detalles explotables

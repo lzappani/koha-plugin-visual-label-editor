@@ -1,0 +1,56 @@
+name: Informe de error
+description: Informar un comportamiento reproducible del plugin
+title: "[Error] "
+labels:
+    - bug
+body:
+    - type: input
+      id: plugin-version
+      attributes:
+          label: Versión del plugin
+          placeholder: "0.3.0"
+      validations:
+          required: true
+
+    - type: input
+      id: koha-version
+      attributes:
+          label: Versión de Koha
+          placeholder: "24.11.21"
+      validations:
+          required: true
+
+    - type: textarea
+      id: steps
+      attributes:
+          label: Pasos para reproducirlo
+          description: No incluya datos personales, credenciales ni archivos de configuración.
+      validations:
+          required: true
+
+    - type: textarea
+      id: expected
+      attributes:
+          label: Resultado esperado
+      validations:
+          required: true
+
+    - type: textarea
+      id: actual
+      attributes:
+          label: Resultado obtenido
+      validations:
+          required: true
+
+    - type: input
+      id: browser
+      attributes:
+          label: Navegador y sistema operativo
+
+    - type: checkboxes
+      id: data-safety
+      attributes:
+          label: Datos adjuntos
+          options:
+              - label: Verifiqué que el informe no contiene credenciales ni datos reales de personas usuarias.
+                required: true

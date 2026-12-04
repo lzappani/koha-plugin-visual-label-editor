@@ -1,0 +1,467 @@
+#labels_visual-editor {
+    --vle-border: #d8d8d8;
+    --vle-muted: #626262;
+    --vle-soft: #f4f5f6;
+    --vle-stage: #e9ecef;
+    --vle-selected: #0b7285;
+    --vle-warning: #f0ad4e;
+    --vle-success: #198754;
+}
+
+#labels_visual-editor .vle-title-row {
+    display: flex;
+    gap: 1rem;
+    align-items: flex-start;
+    justify-content: space-between;
+    margin-bottom: 1rem;
+}
+
+#labels_visual-editor .vle-title-row h1 {
+    margin-bottom: .2rem;
+}
+
+#labels_visual-editor .vle-intro {
+    margin: 0;
+    color: var(--vle-muted);
+}
+
+#labels_visual-editor .vle-setup {
+    margin: 0 0 1rem;
+    padding: 1rem;
+    border: 1px solid var(--vle-border);
+    border-radius: .25rem;
+    background: var(--vle-soft);
+}
+
+#labels_visual-editor .vle-setup legend {
+    float: none;
+    width: auto;
+    margin: 0 0 .35rem;
+    padding: 0 .25rem;
+    font-size: 1rem;
+    font-weight: 700;
+}
+
+#labels_visual-editor .vle-field {
+    display: flex;
+    flex-direction: column;
+    gap: .25rem;
+}
+
+#labels_visual-editor .vle-field label {
+    margin: 0;
+    font-weight: 600;
+}
+
+#labels_visual-editor .vle-field input,
+#labels_visual-editor .vle-field select,
+#labels_visual-editor .vle-field textarea {
+    width: 100%;
+}
+
+#labels_visual-editor .vle-field .hint {
+    margin: 0;
+    font-size: .82rem;
+}
+
+#labels_visual-editor .vle-guide-field {
+    justify-content: flex-end;
+    padding-bottom: .35rem;
+}
+
+#labels_visual-editor .vle-readonly-note {
+    margin: .9rem 0 0;
+    padding-top: .65rem;
+    border-top: 1px solid var(--vle-border);
+}
+
+#labels_visual-editor .vle-check {
+    display: inline-flex;
+    gap: .45rem;
+    align-items: center;
+    margin: 0;
+    font-weight: 400;
+}
+
+#labels_visual-editor .vle-check input {
+    flex: 0 0 auto;
+    width: auto;
+    margin: 0;
+}
+
+#labels_visual-editor .vle-toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    gap: .75rem;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0 0 1rem;
+    padding: .55rem;
+    border: 1px solid var(--vle-border);
+    border-radius: .25rem;
+    background: rgba(255, 255, 255, .97);
+    box-shadow: 0 2px 5px rgba(0, 0, 0, .08);
+}
+
+#labels_visual-editor .vle-toolbar-end {
+    display: flex;
+    gap: .5rem;
+    align-items: center;
+}
+
+#labels_visual-editor .vle-save-state {
+    margin-right: .25rem;
+    color: var(--vle-muted);
+    font-size: .88rem;
+}
+
+#labels_visual-editor .vle-save-state.is-dirty {
+    color: #9a5b00;
+    font-weight: 700;
+}
+
+#labels_visual-editor .vle-workspace {
+    align-items: flex-start;
+    margin-bottom: 1rem;
+}
+
+#labels_visual-editor .vle-workspace .card {
+    border-color: var(--vle-border);
+}
+
+#labels_visual-editor .vle-panel-heading,
+#labels_visual-editor .vle-stage-toolbar {
+    display: flex;
+    gap: .75rem;
+    align-items: center;
+    justify-content: space-between;
+}
+
+#labels_visual-editor .vle-panel-heading h2,
+#labels_visual-editor .vle-stage-toolbar h2 {
+    margin: 0;
+    font-size: 1rem;
+}
+
+#labels_visual-editor .vle-stage-toolbar span {
+    color: var(--vle-muted);
+    font-size: .86rem;
+}
+
+#labels_visual-editor .vle-drag-hint {
+    max-width: 18rem;
+    text-align: right;
+}
+
+#labels_visual-editor .vle-stage-panel {
+    overflow: hidden;
+}
+
+#labels_visual-editor .vle-stage-wrap {
+    display: grid;
+    min-height: 34rem;
+    padding: 2.5rem;
+    place-items: center;
+    overflow: auto;
+    background-color: var(--vle-stage);
+    background-image:
+        linear-gradient(45deg, rgba(255, 255, 255, .5) 25%, transparent 25%),
+        linear-gradient(-45deg, rgba(255, 255, 255, .5) 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, rgba(255, 255, 255, .5) 75%),
+        linear-gradient(-45deg, transparent 75%, rgba(255, 255, 255, .5) 75%);
+    background-position: 0 0, 0 .75rem, .75rem -.75rem, -.75rem 0;
+    background-size: 1.5rem 1.5rem;
+}
+
+#labels_visual-editor .vle-label-canvas {
+    position: relative;
+    width: 32.5rem;
+    height: 16.25rem;
+    overflow: hidden;
+    border: 1px solid #8c8c8c;
+    background: #fff;
+    box-shadow: 0 .45rem 1.25rem rgba(0, 0, 0, .16);
+    user-select: none;
+}
+
+#labels_visual-editor .vle-label-canvas:focus {
+    outline: .2rem solid rgba(11, 114, 133, .25);
+}
+
+#labels_visual-editor .vle-canvas-block {
+    position: absolute;
+    overflow: hidden;
+    border: 1px dashed transparent;
+    cursor: move;
+}
+
+#labels_visual-editor .vle-canvas-block:hover {
+    border-color: #777;
+}
+
+#labels_visual-editor .vle-canvas-block.is-selected {
+    z-index: 5;
+    border: 2px solid var(--vle-selected);
+    box-shadow: 0 0 0 2px rgba(11, 114, 133, .15);
+}
+
+#labels_visual-editor .vle-canvas-block.is-overflowing {
+    background: rgba(240, 173, 78, .10);
+}
+
+#labels_visual-editor .vle-canvas-block.is-overflowing:not(.is-selected) {
+    border-color: var(--vle-warning);
+}
+
+#labels_visual-editor .vle-canvas-text {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+#labels_visual-editor .vle-canvas-text.overflow-clip {
+    text-overflow: clip;
+    white-space: nowrap;
+}
+
+#labels_visual-editor .vle-canvas-text.overflow-ellipsis {
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#labels_visual-editor .vle-canvas-barcode {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    align-items: stretch;
+    justify-content: center;
+}
+
+#labels_visual-editor .vle-bars {
+    flex: 1;
+    min-height: .5rem;
+    background: repeating-linear-gradient(
+        90deg,
+        #111 0,
+        #111 2px,
+        transparent 2px,
+        transparent 4px,
+        #111 4px,
+        #111 5px,
+        transparent 5px,
+        transparent 8px
+    );
+}
+
+#labels_visual-editor .vle-barcode-value {
+    overflow: hidden;
+    padding-top: 2px;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#labels_visual-editor .vle-overflow-badge {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    z-index: 8;
+    display: none;
+    padding: 1px 4px;
+    border-radius: 2px;
+    color: #fff;
+    background: #9a5b00;
+    font-size: .68rem;
+    font-weight: 700;
+    pointer-events: none;
+}
+
+#labels_visual-editor .vle-canvas-block.is-overflowing .vle-overflow-badge {
+    display: block;
+}
+
+#labels_visual-editor .vle-resize-handle {
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    z-index: 9;
+    display: none;
+    width: 1rem;
+    height: 1rem;
+    border: 2px solid #fff;
+    border-radius: 3px 0 0;
+    background: var(--vle-selected);
+    cursor: nwse-resize;
+}
+
+#labels_visual-editor .vle-canvas-block.is-selected .vle-resize-handle {
+    display: block;
+}
+
+#labels_visual-editor .vle-overflow-legend {
+    display: flex;
+    gap: 1.25rem;
+    color: var(--vle-muted);
+    font-size: .82rem;
+}
+
+#labels_visual-editor .vle-dot {
+    display: inline-block;
+    width: .55rem;
+    height: .55rem;
+    margin-right: .25rem;
+    border-radius: 50%;
+}
+
+#labels_visual-editor .vle-dot-ok {
+    background: var(--vle-success);
+}
+
+#labels_visual-editor .vle-dot-warning {
+    background: var(--vle-warning);
+}
+
+#labels_visual-editor .vle-side-column {
+    position: sticky;
+    top: 4.1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    max-height: calc(100vh - 5rem);
+    overflow: auto;
+}
+
+#labels_visual-editor .vle-block-list {
+    display: flex;
+    flex-direction: column;
+    gap: .4rem;
+    margin: .75rem 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+#labels_visual-editor .vle-block-list button {
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 1fr);
+    gap: .5rem;
+    width: 100%;
+    padding: .55rem;
+    border: 1px solid var(--vle-border);
+    border-radius: .25rem;
+    color: #333;
+    background: #fff;
+    text-align: left;
+}
+
+#labels_visual-editor .vle-block-list button:hover {
+    border-color: #888;
+    background: var(--vle-soft);
+}
+
+#labels_visual-editor .vle-block-list button.is-selected {
+    border-color: var(--vle-selected);
+    background: #edf8fa;
+    box-shadow: inset 3px 0 0 var(--vle-selected);
+}
+
+#labels_visual-editor .vle-block-icon {
+    display: grid;
+    width: 1.75rem;
+    height: 1.75rem;
+    place-items: center;
+    border-radius: .2rem;
+    color: #fff;
+    background: #666;
+    font-size: .72rem;
+    font-weight: 700;
+}
+
+#labels_visual-editor .vle-block-list button.is-overflowing .vle-block-icon {
+    background: #9a5b00;
+}
+
+#labels_visual-editor .vle-block-title,
+#labels_visual-editor .vle-block-type {
+    display: block;
+}
+
+#labels_visual-editor .vle-block-title {
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#labels_visual-editor .vle-block-type {
+    color: var(--vle-muted);
+    font-size: .78rem;
+}
+
+#labels_visual-editor .vle-empty-state {
+    padding: 1.5rem .75rem;
+    border: 1px dashed #aaa;
+    border-radius: .25rem;
+    color: var(--vle-muted);
+    text-align: center;
+}
+
+#labels_visual-editor .vle-details {
+    margin-top: .85rem;
+    padding-top: .7rem;
+    border-top: 1px solid var(--vle-border);
+}
+
+#labels_visual-editor .vle-details summary {
+    margin-bottom: .75rem;
+    cursor: pointer;
+    font-weight: 600;
+}
+
+#labels_visual-editor .vle-property-actions {
+    display: flex;
+    gap: .5rem;
+    margin-top: 1rem;
+}
+
+@media (max-width: 1199.98px) {
+    #labels_visual-editor .vle-side-column {
+        position: static;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        max-height: none;
+        overflow: visible;
+    }
+}
+
+@media (max-width: 767.98px) {
+    #labels_visual-editor .vle-title-row,
+    #labels_visual-editor .vle-toolbar,
+    #labels_visual-editor .vle-toolbar-end {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    #labels_visual-editor .vle-toolbar .btn-group {
+        display: flex;
+        flex-direction: column;
+    }
+
+    #labels_visual-editor .vle-side-column {
+        display: flex;
+    }
+
+    #labels_visual-editor .vle-stage-wrap {
+        min-height: 24rem;
+        padding: 1.25rem;
+    }
+
+    #labels_visual-editor .vle-drag-hint {
+        display: none;
+    }
+}
