@@ -45,7 +45,8 @@ si corresponde, capturas de la interfaz y un PDF de prueba sin datos reales.
 5. Ejecute nuevamente `./scripts/build-kpz.sh` desde esa etiqueta.
 6. Verifique que `BUILD-INFO` dentro del `.kpz` contenga el commit etiquetado y
    no incluya el sufijo `-dirty`.
-7. Publique el `.kpz` y su `.sha256` como archivos de la Release correspondiente.
+7. Verifique que `LICENSE` y `COPYRIGHT` estén incluidos dentro del `.kpz`.
+8. Publique el `.kpz` y su `.sha256` como archivos de la Release correspondiente.
 
 No sustituya un paquete ya publicado. Si cambia el código o el contenido del
 archivo, publique una versión nueva.

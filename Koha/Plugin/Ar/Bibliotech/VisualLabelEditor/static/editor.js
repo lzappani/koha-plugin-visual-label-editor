@@ -1,3 +1,6 @@
+/* Copyright (C) 2026 Leandro Zappani */
+/* SPDX-License-Identifier: GPL-3.0-only */
+
 (() => {
     "use strict";
 

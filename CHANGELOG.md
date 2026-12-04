@@ -3,6 +3,13 @@
 Este archivo registra los cambios visibles para quienes instalan o administran
 el plugin.
 
+## 0.3.1 — 2026-12-04
+
+- Inclusión del aviso de copyright y de la licencia GPLv3 dentro del paquete
+  instalable.
+- Identificadores SPDX en los archivos fuente distribuidos.
+- Sin cambios funcionales respecto de 0.3.0.
+
 ## 0.3.0 — 2026-12-04
 
 - Integración visual con la navegación y los controles de Koha 24.11.

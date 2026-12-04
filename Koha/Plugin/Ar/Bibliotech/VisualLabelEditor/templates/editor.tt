@@ -1,3 +1,5 @@
+[%# Copyright (C) 2026 Leandro Zappani %]
+[%# SPDX-License-Identifier: GPL-3.0-only %]
 [% USE raw %]
 [% USE Koha %]
 [% SET footerjs = 1 %]

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Leandro Zappani
+# SPDX-License-Identifier: GPL-3.0-only
+
 package Koha::Plugin::Ar::Bibliotech::VisualLabelEditor::Renderer;
 
 use Modern::Perl;

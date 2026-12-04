@@ -18,5 +18,7 @@ like( $version // '', qr/^\d+\.\d+\.\d+$/, 'la versión usa SemVer de tres compo
 like( $source, qr/version\s*=>\s*\$VERSION/, 'los metadatos reutilizan la versión del módulo' );
 like( $source, qr/minimum_version\s*=>\s*'24\.11\.00\.000'/, 'la versión mínima de Koha está declarada' );
 like( $source, qr/namespace\s*=>\s*'visual_label_editor'/, 'el espacio de nombres es estable' );
+like( $source, qr/Copyright \(C\) 2026 Leandro Zappani/, 'el titular de copyright está declarado' );
+like( $source, qr/SPDX-License-Identifier: GPL-3\.0-only/, 'el identificador SPDX está declarado' );
 
 done_testing;

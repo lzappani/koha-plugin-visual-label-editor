@@ -18,6 +18,8 @@ PACKAGE="dist/koha-plugin-visual-label-editor-$VERSION.kpz"
 unzip -t "$PACKAGE" >/dev/null
 unzip -Z1 "$PACKAGE" | grep -qx 'Koha/Plugin/Ar/Bibliotech/VisualLabelEditor.pm'
 unzip -Z1 "$PACKAGE" | grep -qx 'Koha/Plugin/Ar/Bibliotech/VisualLabelEditor/BUILD-INFO'
+unzip -Z1 "$PACKAGE" | grep -qx 'Koha/Plugin/Ar/Bibliotech/VisualLabelEditor/COPYRIGHT'
+unzip -Z1 "$PACKAGE" | grep -qx 'Koha/Plugin/Ar/Bibliotech/VisualLabelEditor/LICENSE'
 
 if command -v sha256sum >/dev/null 2>&1; then
     (

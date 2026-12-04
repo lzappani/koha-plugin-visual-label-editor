@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Leandro Zappani
+# SPDX-License-Identifier: GPL-3.0-only
+
 package Koha::Plugin::Ar::Bibliotech::VisualLabelEditor;
 
 use Modern::Perl;
@@ -19,7 +22,7 @@ use Scalar::Util qw(looks_like_number);
 
 use Koha::Plugin::Ar::Bibliotech::VisualLabelEditor::Renderer;
 
-our $VERSION = '0.3.0';
+our $VERSION = '0.3.1';
 our $metadata = {
     name            => 'Editor visual de etiquetas',
     author          => 'Bibliotech',

@@ -4,7 +4,7 @@ Plugin para Koha 24.11 que agrega un editor visual por bloques al creador de
 etiquetas. Utiliza los lotes, las plantillas de hoja y los perfiles de impresora
 existentes en Koha, sin reemplazarlos ni modificarlos.
 
-La versión actual es `0.3.0` y fue validada con Koha `24.11.21`. La interfaz
+La versión actual es `0.3.1` y fue validada con Koha `24.11.21`. La interfaz
 está disponible en español.
 
 ## Descarga e instalación
@@ -13,19 +13,19 @@ El paquete instalable se publica en la sección
 [Releases](https://github.com/lzappani/koha-plugin-visual-label-editor/releases).
 Para la versión actual:
 
-- [`koha-plugin-visual-label-editor-0.3.0.kpz`](https://github.com/lzappani/koha-plugin-visual-label-editor/releases/download/v0.3.0/koha-plugin-visual-label-editor-0.3.0.kpz)
-- [`koha-plugin-visual-label-editor-0.3.0.kpz.sha256`](https://github.com/lzappani/koha-plugin-visual-label-editor/releases/download/v0.3.0/koha-plugin-visual-label-editor-0.3.0.kpz.sha256)
+- [`koha-plugin-visual-label-editor-0.3.1.kpz`](https://github.com/lzappani/koha-plugin-visual-label-editor/releases/download/v0.3.1/koha-plugin-visual-label-editor-0.3.1.kpz)
+- [`koha-plugin-visual-label-editor-0.3.1.kpz.sha256`](https://github.com/lzappani/koha-plugin-visual-label-editor/releases/download/v0.3.1/koha-plugin-visual-label-editor-0.3.1.kpz.sha256)
 
 Compruebe la suma antes de instalar:
 
 ```sh
-sha256sum -c koha-plugin-visual-label-editor-0.3.0.kpz.sha256
+sha256sum -c koha-plugin-visual-label-editor-0.3.1.kpz.sha256
 ```
 
 En macOS:
 
 ```sh
-shasum -a 256 -c koha-plugin-visual-label-editor-0.3.0.kpz.sha256
+shasum -a 256 -c koha-plugin-visual-label-editor-0.3.1.kpz.sha256
 ```
 
 Después, cargue el archivo `.kpz` desde **Administración > Plugins > Subir
@@ -95,4 +95,5 @@ El procedimiento de publicación está documentado en
 
 ## Licencia
 
-GNU General Public License, versión 3. Consulte [LICENSE](LICENSE).
+Copyright (C) 2026 Leandro Zappani. Distribuido bajo GNU General Public
+License, versión 3. Consulte [LICENSE](LICENSE).

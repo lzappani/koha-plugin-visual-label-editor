@@ -21,7 +21,8 @@ OUTPUT_DIR="$PLUGIN_DIR/dist"
 OUTPUT="$OUTPUT_DIR/koha-plugin-visual-label-editor-$VERSION.kpz"
 CHECKSUM="$OUTPUT.sha256"
 BUILD_DIR=$(mktemp -d "${TMPDIR:-/tmp}/koha-visual-label.XXXXXX")
-BUILD_INFO="$BUILD_DIR/Koha/Plugin/Ar/Bibliotech/VisualLabelEditor/BUILD-INFO"
+PACKAGE_DOC_DIR="$BUILD_DIR/Koha/Plugin/Ar/Bibliotech/VisualLabelEditor"
+BUILD_INFO="$PACKAGE_DOC_DIR/BUILD-INFO"
 
 cleanup() {
     rm -rf "$BUILD_DIR"
@@ -30,6 +31,8 @@ trap cleanup EXIT HUP INT TERM
 
 mkdir -p "$OUTPUT_DIR"
 cp -R "$PLUGIN_DIR/Koha" "$BUILD_DIR/Koha"
+cp "$PLUGIN_DIR/LICENSE" "$PACKAGE_DOC_DIR/LICENSE"
+cp "$PLUGIN_DIR/COPYRIGHT" "$PACKAGE_DOC_DIR/COPYRIGHT"
 
 {
     printf 'Version: %s\n' "$VERSION"
