@@ -6,7 +6,9 @@
     [% INCLUDE 'doc-head-open.inc' %]
     <title>Editor visual de etiquetas &rsaquo; Creador de etiquetas &rsaquo; Catalogación &rsaquo; Koha</title>
     [% INCLUDE 'doc-head-close.inc' %]
-    <link rel="stylesheet" href="[% PLUGIN_PATH | html %]/static/editor.css?v=[% asset_version | uri %]">
+    <style>
+        [% editor_css | $raw %]
+    </style>
 </head>
 <body id="labels_visual-editor" class="tools labels">
     [% WRAPPER 'header.inc' %]
@@ -334,7 +336,9 @@
         </div>
 
     [% MACRO jsinclude BLOCK %]
-        <script src="[% PLUGIN_PATH | html %]/static/editor.js?v=[% asset_version | uri %]"></script>
+        <script>
+            [% editor_js | $raw %]
+        </script>
     [% END %]
 
     [% INCLUDE 'intranet-bottom.inc' %]

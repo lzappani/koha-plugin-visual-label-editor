@@ -22,7 +22,7 @@ use Scalar::Util qw(looks_like_number);
 
 use Koha::Plugin::Ar::Bibliotech::VisualLabelEditor::Renderer;
 
-our $VERSION = '0.3.1';
+our $VERSION = '0.3.2';
 our $metadata = {
     name            => 'Editor visual de etiquetas',
     author          => 'Bibliotech',
@@ -198,12 +198,26 @@ sub _render_editor {
     my $template   = $self->get_template( { file => 'templates/editor.tt' } );
     $template->param(
         bootstrap_json => _json_for_html($bootstrap),
-        asset_version  => $VERSION,
+        editor_css     => $self->_read_asset('static/editor.css'),
+        editor_js      => $self->_read_asset('static/editor.js'),
         csrf_token     => $csrf_token,
         message        => $args{message},
         error          => $args{error},
     );
     return $self->output_html( $template->output );
+}
+
+sub _read_asset {
+    my ( $self, $relative_path ) = @_;
+    my $path = $self->mbf_path($relative_path);
+
+    open my $fh, '<:encoding(UTF-8)', $path
+        or die "No se pudo leer el recurso del complemento '$relative_path': $!";
+    my $content = do { local $/; <$fh> };
+    close $fh
+        or die "No se pudo cerrar el recurso del complemento '$relative_path': $!";
+
+    return $content;
 }
 
 sub _save_design {

@@ -21,4 +21,14 @@ like( $source, qr/namespace\s*=>\s*'visual_label_editor'/, 'el espacio de nombre
 like( $source, qr/Copyright \(C\) 2026 Leandro Zappani/, 'el titular de copyright está declarado' );
 like( $source, qr/SPDX-License-Identifier: GPL-3\.0-only/, 'el identificador SPDX está declarado' );
 
+my $template_file = "$root/Koha/Plugin/Ar/Bibliotech/VisualLabelEditor/templates/editor.tt";
+open my $template_fh, '<:encoding(UTF-8)', $template_file
+    or die "No se pudo abrir $template_file: $!";
+my $template_source = do { local $/; <$template_fh> };
+close $template_fh;
+
+unlike( $template_source, qr{PLUGIN_PATH.*static/}, 'la interfaz no depende del alias HTTP de plugins' );
+like( $template_source, qr/editor_css\s*\|\s*\$raw/, 'el CSS se integra en la respuesta del plugin' );
+like( $template_source, qr/editor_js\s*\|\s*\$raw/, 'el JavaScript se integra en la respuesta del plugin' );
+
 done_testing;

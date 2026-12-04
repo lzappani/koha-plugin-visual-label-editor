@@ -3,6 +3,13 @@
 Este archivo registra los cambios visibles para quienes instalan o administran
 el plugin.
 
+## 0.3.2 — 2026-12-04
+
+- JavaScript y CSS entregados dentro de la respuesta autenticada del plugin.
+- Eliminación de la dependencia del alias Apache `/plugin/` para cargar el
+  editor.
+- Sin cambios en el esquema de datos ni en los recursos nativos de Koha.
+
 ## 0.3.1 — 2026-12-04
 
 - Inclusión del aviso de copyright y de la licencia GPLv3 dentro del paquete
