@@ -17,12 +17,12 @@ ok( $version, 'el módulo declara una versión' );
 like( $version // '', qr/^\d+\.\d+\.\d+$/, 'la versión usa SemVer de tres componentes' );
 like( $source, qr/version\s*=>\s*\$VERSION/, 'los metadatos reutilizan la versión del módulo' );
 like( $source, qr/minimum_version\s*=>\s*'24\.11\.00\.000'/, 'la versión mínima de Koha está declarada' );
-like( $source, qr/^package Koha::Plugin::Ar::Bibliotech::VisualLabelStudio;/m, 'la clase nueva está declarada' );
-like( $source, qr/namespace\s*=>\s*'visual_label_studio'/, 'el espacio de nombres nuevo está declarado' );
+like( $source, qr/^package Koha::Plugin::Ar::Bibliotech::VisualLabelStudio;/m, 'la clase estable de 0.4.0 se conserva' );
+like( $source, qr/namespace\s*=>\s*'visual_label_studio'/, 'el espacio de nombres estable se conserva' );
 like(
     $source,
     qr/return 'koha_plugin_ar_bibliotech_visuallabeleditor_visual_designs'/,
-    'la identidad nueva conserva la tabla histórica de diseños'
+    'la identidad estable conserva la tabla histórica de diseños'
 );
 unlike(
     $source,

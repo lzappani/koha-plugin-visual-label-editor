@@ -15,6 +15,8 @@ use Koha::Biblios;
 use List::Util qw(max min);
 use PDF::Reuse::Barcode ();
 
+use Koha::Plugin::Ar::Bibliotech::VisualLabelStudio::Text qw(normalize_text);
+
 sub new {
     my ($class) = @_;
     return bless {}, $class;
@@ -50,13 +52,14 @@ sub item_data {
             next if $field->is_control_field;
             for my $subfield ( $field->subfields ) {
                 my ( $code, $value ) = @$subfield;
-                push @{ $marc{ $field->tag . $code } }, $value if defined $value && length $value;
+                push @{ $marc{ $field->tag . $code } }, normalize_text($value)
+                    if defined $value && length $value;
             }
         }
     }
     $row->{marc} = { map { $_ => join( ' ', @{ $marc{$_} } ) } keys %marc };
     for my $key ( keys %$row ) {
-        $row->{$key} = '' unless defined $row->{$key};
+        $row->{$key} = defined $row->{$key} ? normalize_text( $row->{$key} ) : '';
     }
     return $row;
 }
@@ -91,12 +94,31 @@ sub render_pdf {
     my $items = $batch->get_attr('items');
     die 'El lote no contiene ejemplares.' unless ref $items eq 'ARRAY' && @$items;
 
-    my @records;
+    my ( @records, @unreadable_items );
     for my $item (@$items) {
         my $data = eval { $self->item_data( $item->{item_number} ) };
-        push @records, $data if $data;
+        if ($data) {
+            push @records, $data;
+        }
+        else {
+            push @unreadable_items, $item->{item_number};
+        }
     }
+    die 'No se generó el PDF porque no pudieron leerse los ejemplares: '
+        . join( ', ', @unreadable_items )
+        if @unreadable_items;
     die 'Ningún ejemplar del lote pudo leerse.' unless @records;
+
+    my @label_jobs;
+    for my $data (@records) {
+        push @label_jobs, { data => $data, blocks => $args{config}{blocks} };
+        if ( ( $args{config}{print_mode} || 'single' ) eq 'paired' ) {
+            push @label_jobs, {
+                data   => $data,
+                blocks => $args{config}{alternate_blocks} || [],
+            };
+        }
+    }
 
     my $cols = $template->get_attr('cols');
     my $rows = $template->get_attr('rows');
@@ -104,45 +126,59 @@ sub render_pdf {
     my $capacity = $cols * $rows;
     die 'La posición inicial no pertenece a la hoja.' if $args{start_label} > $capacity;
 
-    my $filename = sprintf 'etiquetas-visuales-lote-%d.pdf', $args{batch_id};
+    my $filename = sprintf 'etiquetas-visuales-lote-%d-%d-etiquetas.pdf',
+        $args{batch_id}, scalar @label_jobs;
+    my $pdf_data = q{};
+    {
+        # Construir el documento antes de enviar las cabeceras. Si un ejemplar
+        # o código de barras es inválido, Koha podrá mostrar el error en lugar
+        # de entregar al navegador un archivo PDF parcial o corrupto.
+        local *STDOUT;
+        open STDOUT, '>:raw', \$pdf_data
+            or die "No se pudo preparar la salida PDF: $!";
+
+        my $pdf = C4::Creators::PDF->new( InitVars => 0 );
+        $pdf->Compress(1);
+        $pdf->Mbox( 0, 0, $template->get_attr('page_width'), $template->get_attr('page_height') );
+
+        my ( $row, $col, $llx, $lly ) = $template->get_label_position( $args{start_label} );
+        for my $index ( 0 .. $#label_jobs ) {
+            my $job  = $label_jobs[$index];
+            my $data = $job->{data};
+            if ( $args{config}{show_guides} ) {
+                $pdf->Add( _guide_box( $llx, $lly, $template->get_attr('label_width'), $template->get_attr('label_height') ) );
+            }
+            for my $block ( @{ $job->{blocks} } ) {
+                $self->_draw_block(
+                    pdf          => $pdf,
+                    block        => $block,
+                    data         => $data,
+                    label_llx    => $llx,
+                    label_lly    => $lly,
+                    label_width  => $template->get_attr('label_width'),
+                    label_height => $template->get_attr('label_height'),
+                    barcode_type => $args{barcode_type} || 'CODE39',
+                );
+            }
+
+            next if $index == $#label_jobs;
+            my ( $next_x, $next_y, $new_page ) = $template->get_next_label_pos;
+            if ($new_page) {
+                $pdf->Page;
+                $pdf->Mbox( 0, 0, $template->get_attr('page_width'), $template->get_attr('page_height') );
+            }
+            ( $llx, $lly ) = ( $next_x, $next_y );
+        }
+        $pdf->End;
+        close STDOUT or die "No se pudo finalizar la salida PDF: $!";
+    }
+
     print $cgi->header(
         -type       => 'application/pdf',
         -encoding   => 'utf-8',
         -attachment => $filename,
     );
-
-    my $pdf = C4::Creators::PDF->new( InitVars => 0 );
-    $pdf->Compress(1);
-    $pdf->Mbox( 0, 0, $template->get_attr('page_width'), $template->get_attr('page_height') );
-
-    my ( $row, $col, $llx, $lly ) = $template->get_label_position( $args{start_label} );
-    for my $index ( 0 .. $#records ) {
-        my $data = $records[$index];
-        if ( $args{config}{show_guides} ) {
-            $pdf->Add( _guide_box( $llx, $lly, $template->get_attr('label_width'), $template->get_attr('label_height') ) );
-        }
-        for my $block ( @{ $args{config}{blocks} } ) {
-            $self->_draw_block(
-                pdf          => $pdf,
-                block        => $block,
-                data         => $data,
-                label_llx    => $llx,
-                label_lly    => $lly,
-                label_width  => $template->get_attr('label_width'),
-                label_height => $template->get_attr('label_height'),
-                barcode_type => $args{barcode_type} || 'CODE39',
-            );
-        }
-
-        next if $index == $#records;
-        my ( $next_x, $next_y, $new_page ) = $template->get_next_label_pos;
-        if ($new_page) {
-            $pdf->Page;
-            $pdf->Mbox( 0, 0, $template->get_attr('page_width'), $template->get_attr('page_height') );
-        }
-        ( $llx, $lly ) = ( $next_x, $next_y );
-    }
-    $pdf->End;
+    print $pdf_data;
     return;
 }
 
@@ -209,7 +245,7 @@ sub _draw_barcode {
     # que las barras invadan las filas vecinas de la hoja.
     my $y_scale = $args{height} / 38;
 
-    eval {
+    my $generated = eval {
         if ( $type =~ /^CODE39/ ) {
             my $encoded = $value;
             if ( $type eq 'CODE39MOD' ) {
@@ -268,10 +304,12 @@ sub _draw_barcode {
             die "Tipo de código de barras no compatible: $type";
         }
         1;
-    } or do {
-        my $error = $@ || 'error desconocido';
-        warn "No se pudo generar el código de barras '$value': $error";
     };
+    return if $generated;
+
+    my $error = $@ || 'error desconocido';
+    $error =~ s/\s+$//;
+    die "No se pudo generar el código de barras '$value': $error";
 }
 
 sub _draw_text_box {

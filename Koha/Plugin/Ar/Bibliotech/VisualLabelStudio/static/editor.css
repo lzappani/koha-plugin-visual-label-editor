@@ -78,6 +78,21 @@
     border-top: 1px solid var(--vle-border);
 }
 
+#labels_visual-editor .vle-output-options {
+    display: flex;
+    gap: 1.25rem;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: .75rem;
+    border-top: 1px solid var(--vle-border);
+}
+
+#labels_visual-editor .vle-output-options .hint {
+    margin: 0;
+    color: var(--vle-muted);
+    font-weight: 600;
+}
+
 #labels_visual-editor .vle-check {
     display: inline-flex;
     gap: .45rem;
@@ -156,6 +171,12 @@
 #labels_visual-editor .vle-drag-hint {
     max-width: 18rem;
     text-align: right;
+}
+
+#labels_visual-editor .vle-variant-switch .btn.active {
+    border-color: var(--vle-selected);
+    color: #fff;
+    background: var(--vle-selected);
 }
 
 #labels_visual-editor .vle-stage-panel {
@@ -445,7 +466,8 @@
 @media (max-width: 767.98px) {
     #labels_visual-editor .vle-title-row,
     #labels_visual-editor .vle-toolbar,
-    #labels_visual-editor .vle-toolbar-end {
+    #labels_visual-editor .vle-toolbar-end,
+    #labels_visual-editor .vle-output-options {
         align-items: stretch;
         flex-direction: column;
     }

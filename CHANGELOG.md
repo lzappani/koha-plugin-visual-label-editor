@@ -3,6 +3,19 @@
 Este archivo registra los cambios visibles para quienes instalan o administran
 el plugin.
 
+## 0.5.0 — 2026-12-05
+
+- Conservación de la identidad técnica `VisualLabelStudio` introducida en
+  `0.4.0`; la actualización reutiliza la misma clase y los mismos diseños.
+- Normalización de texto UTF-8 para nombres, campos MARC y valores de los
+  ejemplares, incluidas cadenas dañadas por una doble codificación anterior.
+- Modo opcional de dos etiquetas consecutivas por ejemplar, con editores
+  separados para la etiqueta 1 y la etiqueta 2.
+- Exportación explícita del lote completo, con conteo previo de ejemplares y
+  etiquetas; el diseño debe guardarse antes de descargar el PDF.
+- Cancelación segura de la exportación si falta un ejemplar o no puede
+  generarse un código de barras, evitando archivos PDF parciales.
+
 ## 0.4.0 — 2026-12-05
 
 - Nueva identidad técnica `VisualLabelStudio`, instalada por Koha como una

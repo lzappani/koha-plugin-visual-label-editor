@@ -15,14 +15,14 @@ use C4::Creators qw(
     get_batch_summary
 );
 use C4::Labels;
-use Encode qw(decode FB_CROAK);
 use Koha::Token;
 use Mojo::JSON qw(decode_json encode_json);
 use Scalar::Util qw(looks_like_number);
 
 use Koha::Plugin::Ar::Bibliotech::VisualLabelStudio::Renderer;
+use Koha::Plugin::Ar::Bibliotech::VisualLabelStudio::Text qw(normalize_structure normalize_text);
 
-our $VERSION = '0.4.0';
+our $VERSION = '0.5.0';
 our $metadata = {
     name            => 'Editor visual de etiquetas',
     author          => 'Bibliotech',
@@ -308,7 +308,7 @@ sub _sample_response {
         $error =~ s/\s+$//;
         return $self->output( encode_json( { error => $error } ), 'json', '404 Not Found' );
     };
-    return $self->output( encode_json($data), 'json' );
+    return $self->output( encode_json( normalize_structure($data) ), 'json' );
 }
 
 sub _pdf_response {
@@ -317,7 +317,6 @@ sub _pdf_response {
     my $design_id = _positive_integer( scalar $cgi->param('design_id'), 0 );
     my $batch_id  = _positive_integer( scalar $cgi->param('batch_id'),  0 );
     my $start     = _positive_integer( scalar $cgi->param('start_label'), 0 ) || 1;
-
     die 'Diseño o lote inválido.' unless $design_id && $batch_id;
     my $table = $self->_design_table;
     my $row = C4::Context->dbh->selectrow_hashref(
@@ -422,12 +421,49 @@ sub _migrate_legacy_designs {
 
 sub _sanitize_config {
     my ($raw) = @_;
-    my $input = ref $raw ? $raw : eval { decode_json( $raw || '{}' ) };
+    my $input;
+    if (ref $raw) {
+        $input = $raw;
+    }
+    else {
+        my $json = $raw || '{}';
+        utf8::encode($json) if utf8::is_utf8($json);
+        $input = eval { decode_json($json) };
+    }
     die 'La configuración visual no es JSON válido.' unless ref $input eq 'HASH';
 
     my $blocks = $input->{blocks};
     die 'La configuración debe contener una lista de bloques.' unless ref $blocks eq 'ARRAY';
-    die 'El diseño supera el máximo de 100 bloques.' if @$blocks > 100;
+    my $alternate_blocks = ref $input->{alternate_blocks} eq 'ARRAY'
+        ? $input->{alternate_blocks}
+        : [];
+    my $print_mode = _enum( $input->{print_mode}, [qw(single paired)], 'single' );
+
+    my $clean_blocks     = _sanitize_blocks( $blocks,           'principal' );
+    my $clean_alternate  = _sanitize_blocks( $alternate_blocks, 'alternativa' );
+    if ( $print_mode eq 'paired' && !@$clean_alternate ) {
+        $clean_alternate = [
+            map {
+                +{
+                    %$_,
+                    id => $_->{id} . '-alterno',
+                }
+            } @$clean_blocks
+        ];
+    }
+
+    return {
+        version          => 2,
+        print_mode       => $print_mode,
+        show_guides      => $input->{show_guides} ? 1 : 0,
+        blocks           => $clean_blocks,
+        alternate_blocks => $clean_alternate,
+    };
+}
+
+sub _sanitize_blocks {
+    my ( $blocks, $label ) = @_;
+    die "La etiqueta $label supera el máximo de 100 bloques." if @$blocks > 100;
 
     my @clean_blocks;
     my %ids;
@@ -460,12 +496,7 @@ sub _sanitize_config {
             show_value    => $block->{show_value} ? 1 : 0,
         };
     }
-
-    return {
-        version     => 1,
-        show_guides => $input->{show_guides} ? 1 : 0,
-        blocks      => \@clean_blocks,
-    };
+    return \@clean_blocks;
 }
 
 sub _enum {
@@ -494,33 +525,24 @@ sub _positive_integer {
 sub _trimmed {
     my ( $value, $max ) = @_;
     return '' unless defined $value;
+    $value = normalize_text($value);
     $value =~ s/^\s+|\s+$//g;
     return substr( $value, 0, $max );
 }
 
 sub _json_for_html {
     my ($value) = @_;
-    my $json = encode_json( _utf8_for_json($value) );
+    my $json = encode_json( normalize_structure($value) );
+    # Mojo::JSON devuelve octetos UTF-8. Template Toolkit y output_html
+    # trabajan con caracteres y codifican la respuesta al enviarla; convertir
+    # aquí evita que los octetos se vuelvan a codificar como "diseÃ±o".
+    utf8::decode($json) unless utf8::is_utf8($json);
     $json =~ s/&/\\u0026/g;
     $json =~ s/</\\u003c/g;
     $json =~ s/>/\\u003e/g;
     $json =~ s/\x{2028}/\\u2028/g;
     $json =~ s/\x{2029}/\\u2029/g;
     return $json;
-}
-
-sub _utf8_for_json {
-    my ($value) = @_;
-    if ( ref $value eq 'HASH' ) {
-        return { map { $_ => _utf8_for_json( $value->{$_} ) } keys %$value };
-    }
-    if ( ref $value eq 'ARRAY' ) {
-        return [ map { _utf8_for_json($_) } @$value ];
-    }
-    return $value if ref $value || !defined $value || utf8::is_utf8($value) || looks_like_number($value);
-
-    my $decoded = eval { decode( 'UTF-8', $value, FB_CROAK ) };
-    return $@ ? $value : $decoded;
 }
 
 1;

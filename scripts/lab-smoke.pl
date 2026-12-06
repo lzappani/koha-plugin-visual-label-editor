@@ -10,11 +10,13 @@ use CGI;
 use C4::Context;
 use C4::Creators qw(get_all_profiles get_all_templates get_batch_summary);
 use C4::Labels;
+use Encode qw(decode FB_CROAK);
 use Mojo::JSON qw(encode_json);
 use Test::More;
 
 use Koha::Plugin::Ar::Bibliotech::VisualLabelStudio;
 use Koha::Plugin::Ar::Bibliotech::VisualLabelStudio::Renderer;
+use Koha::Plugin::Ar::Bibliotech::VisualLabelStudio::Text qw(normalize_text);
 
 my $plugin = Koha::Plugin::Ar::Bibliotech::VisualLabelStudio->new(
     {
@@ -22,12 +24,12 @@ my $plugin = Koha::Plugin::Ar::Bibliotech::VisualLabelStudio->new(
         enable_plugins => 1,
     }
 );
-ok( $plugin, 'la identidad nueva se instancia' );
-is( $plugin->get_metadata->{version}, '0.4.0', 'la versión activa es 0.4.0' );
+ok( $plugin, 'la identidad estable se instancia' );
+is( $plugin->get_metadata->{version}, '0.5.0', 'la versión activa es 0.5.0' );
 is(
     $plugin->_design_table,
     'koha_plugin_ar_bibliotech_visuallabeleditor_visual_designs',
-    'la identidad nueva usa la tabla histórica'
+    'la identidad estable usa la tabla histórica'
 );
 
 my $dbh = C4::Context->dbh;
@@ -44,12 +46,16 @@ my $html = q{};
     $plugin->_render_editor;
     close STDOUT or die "No se pudo cerrar la captura HTML: $!";
 }
+if ( !utf8::is_utf8($html) ) {
+    $html = decode( 'UTF-8', $html, FB_CROAK );
+}
 
 like( $html, qr/id="vle-bootstrap"/, 'la respuesta contiene los datos de inicialización' );
 like( $html, qr/Koha::Plugin::Ar::Bibliotech::VisualLabelStudio/, 'la respuesta usa la clase nueva' );
 like( $html, qr/\.vle-/, 'el CSS se entrega dentro de la respuesta autenticada' );
 like( $html, qr/const bootstrapNode/, 'el JavaScript se entrega dentro de la respuesta autenticada' );
 unlike( $html, qr{src="/plugin/}, 'la respuesta no depende del alias HTTP de plugins' );
+unlike( $html, qr/[ÃÂ][^\s<]/, 'la respuesta no contiene mojibake en los datos editables' );
 
 my $templates = get_all_templates(
     {
@@ -81,7 +87,8 @@ my $sample   = $renderer->item_data( $items->[0]{item_number} );
 ok( $sample->{itemnumber} && exists $sample->{title}, 'el renderer lee los datos de un ejemplar' );
 
 my $config = {
-    version     => 1,
+    version     => 2,
+    print_mode  => 'paired',
     show_guides => 0,
     blocks      => [
         {
@@ -101,12 +108,30 @@ my $config = {
             show_value    => 0,
         },
     ],
+    alternate_blocks => [
+        {
+            id            => 'alternativa-prueba',
+            type          => 'text',
+            x             => 5,
+            y             => 5,
+            width         => 90,
+            height        => 35,
+            source        => 'Etiqueta secundaria: áéíóú ñ',
+            font          => 'H',
+            font_size     => 8,
+            min_font_size => 5,
+            align         => 'left',
+            overflow      => 'shrink',
+            max_lines     => 2,
+            show_value    => 0,
+        },
+    ],
 };
 
 my $save_cgi = CGI->new;
 $save_cgi->param( 'template_id',  $template_id );
 $save_cgi->param( 'profile_id',   $profile_id );
-$save_cgi->param( 'design_name',  'Prueba transaccional 0.4.0' );
+$save_cgi->param( 'design_name',  'Diseño transaccional áéíóú' );
 $save_cgi->param( 'barcode_type', 'CODE39' );
 $save_cgi->param( 'config_json',  encode_json($config) );
 $plugin->{cgi} = $save_cgi;
@@ -120,7 +145,7 @@ eval {
         undef,
         $temporary_design_id,
     );
-    $transaction_ok = $stored_name eq 'Prueba transaccional 0.4.0';
+    $transaction_ok = normalize_text($stored_name) eq 'Diseño transaccional áéíóú';
     1;
 } or do {
     diag( $@ || 'Error desconocido al guardar el diseño transaccional' );
@@ -145,5 +170,10 @@ my $pdf = q{};
 }
 like( $pdf, qr/%PDF-/, 'el renderer genera un documento PDF real' );
 cmp_ok( length($pdf), '>', 1000, 'el PDF generado contiene datos' );
+like(
+    $pdf,
+    qr/etiquetas-visuales-lote-\d+-@{[ scalar(@$items) * 2 ]}-etiquetas\.pdf/,
+    'la exportación genera exactamente dos etiquetas por ejemplar'
+);
 
 done_testing;

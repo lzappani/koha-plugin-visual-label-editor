@@ -110,6 +110,13 @@
                                         Dibujar bordes guía en el PDF
                                     </label>
                                 </div>
+                                <div class="col-12 vle-output-options">
+                                    <label class="vle-check" for="paired-mode">
+                                        <input id="paired-mode" type="checkbox">
+                                        Dos etiquetas por ejemplar, con diseños alternados
+                                    </label>
+                                    <span id="batch-output-summary" class="hint" aria-live="polite"></span>
+                                </div>
                             </div>
                             <p class="hint vle-readonly-note">
                                 El complemento usa estos lotes, plantillas y perfiles únicamente para leer datos y generar el PDF; no los modifica.
@@ -147,7 +154,7 @@
                             <div class="vle-toolbar-end">
                                 <span id="save-state" class="vle-save-state" aria-live="polite">Sin cambios</span>
                                 <button type="button" id="download-pdf" class="btn btn-default">
-                                    <i class="fa-solid fa-file-pdf" aria-hidden="true"></i> Previsualizar PDF
+                                    <i class="fa-solid fa-download" aria-hidden="true"></i> Exportar lote completo (PDF)
                                 </button>
                                 <button type="submit" class="btn btn-primary">
                                     <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Guardar diseño
@@ -164,6 +171,10 @@
                                             <span id="template-name">Sin plantilla</span>
                                             <span aria-hidden="true"> · </span>
                                             <span id="label-size"></span>
+                                        </div>
+                                        <div id="variant-switch" class="btn-group vle-variant-switch" role="group" aria-label="Etiqueta que se está editando" hidden>
+                                            <button type="button" id="variant-primary" class="btn btn-default btn-sm" aria-pressed="true">Etiqueta 1</button>
+                                            <button type="button" id="variant-alternate" class="btn btn-default btn-sm" aria-pressed="false">Etiqueta 2</button>
                                         </div>
                                         <span class="vle-drag-hint">
                                             <i class="fa-solid fa-up-down-left-right" aria-hidden="true"></i>

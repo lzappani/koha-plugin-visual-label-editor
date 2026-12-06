@@ -47,6 +47,7 @@
         dirty: false,
         overflowing: new Set(),
         pointsPerPixel: 1,
+        activeVariant: "primary",
     };
 
     function defaultSample() {
@@ -64,7 +65,8 @@
 
     function defaultConfig() {
         return {
-            version: 1,
+            version: 2,
+            print_mode: "single",
             show_guides: false,
             blocks: [
                 block("texto", "text", 5, 5, 90, 28, "{{title}}", { font: "HB", font_size: 8, min_font_size: 5, overflow: "shrink", max_lines: 2 }),
@@ -72,6 +74,7 @@
                 block("signatura", "text", 5, 54, 30, 35, "{{itemcallnumber}}", { font: "HB", font_size: 10, min_font_size: 6, overflow: "shrink", max_lines: 3, align: "center" }),
                 block("codigo", "barcode", 40, 55, 55, 34, "{{barcode}}", { show_value: true, font_size: 6, align: "center" }),
             ],
+            alternate_blocks: [],
         };
     }
 
@@ -87,7 +90,12 @@
     function clone(value) { return JSON.parse(JSON.stringify(value)); }
     function number(value, fallback = 0) { const n = Number(value); return Number.isFinite(n) ? n : fallback; }
     function clamp(value, min, max) { return Math.min(max, Math.max(min, number(value, min))); }
-    function currentBlock() { return state.config.blocks.find((item) => item.id === state.selectedBlockId) || null; }
+    function currentBlocks() {
+        return state.activeVariant === "alternate" && state.config.print_mode === "paired"
+            ? state.config.alternate_blocks
+            : state.config.blocks;
+    }
+    function currentBlock() { return currentBlocks().find((item) => item.id === state.selectedBlockId) || null; }
     function currentTemplate() { return boot.templates.find((item) => Number(item.template_id) === Number($("template-select").value)); }
     function currentProfile() { return boot.profiles.find((item) => Number(item.profile_id) === Number($("profile-select").value)); }
 
@@ -128,8 +136,9 @@
         const design = boot.designs.find((item) => Number(item.design_id) === Number(designId));
         state.designId = design ? Number(design.design_id) : 0;
         state.config = design?.config ? clone(design.config) : defaultConfig();
+        state.activeVariant = "primary";
         normalizeConfig();
-        state.selectedBlockId = state.config.blocks[0]?.id || null;
+        state.selectedBlockId = currentBlocks()[0]?.id || null;
 
         $("design-select").value = String(state.designId);
         $("design-id-input").value = String(state.designId);
@@ -150,8 +159,19 @@
     }
 
     function normalizeConfig() {
-        if (!Array.isArray(state.config.blocks)) state.config.blocks = [];
-        state.config.blocks.forEach((item, index) => {
+        state.config.version = 2;
+        state.config.print_mode = state.config.print_mode === "paired" ? "paired" : "single";
+        state.config.blocks = normalizeBlockList(state.config.blocks);
+        state.config.alternate_blocks = normalizeBlockList(state.config.alternate_blocks);
+        if (state.config.print_mode === "paired" && !state.config.alternate_blocks.length) {
+            state.config.alternate_blocks = cloneBlocksForAlternate(state.config.blocks);
+        }
+        if (state.config.print_mode !== "paired") state.activeVariant = "primary";
+    }
+
+    function normalizeBlockList(blocks) {
+        const normalized = Array.isArray(blocks) ? blocks : [];
+        normalized.forEach((item, index) => {
             // Conservar una copia antes de aplicar los valores por defecto. El
             // mismo objeto no puede ser a la vez destino y última fuente de
             // Object.assign: para entonces sus posiciones ya estarían pisadas.
@@ -162,6 +182,14 @@
             item.width = clamp(item.width, 1, 100 - item.x);
             item.height = clamp(item.height, 1, 100 - item.y);
         });
+        return normalized;
+    }
+
+    function cloneBlocksForAlternate(blocks) {
+        return clone(blocks).map((item, index) => {
+            item.id = `${item.id || `bloque-${index + 1}`}-alterno`;
+            return item;
+        });
     }
 
     function renderAll() {
@@ -169,7 +197,28 @@
         renderCanvas();
         renderBlockList();
         renderProperties();
-        $("block-count").textContent = state.config.blocks.length;
+        renderOutputMode();
+        renderBatchSummary();
+        $("block-count").textContent = currentBlocks().length;
+    }
+
+    function renderOutputMode() {
+        const paired = state.config.print_mode === "paired";
+        $("paired-mode").checked = paired;
+        $("variant-switch").hidden = !paired;
+        $("variant-primary").classList.toggle("active", state.activeVariant === "primary");
+        $("variant-primary").setAttribute("aria-pressed", state.activeVariant === "primary" ? "true" : "false");
+        $("variant-alternate").classList.toggle("active", state.activeVariant === "alternate");
+        $("variant-alternate").setAttribute("aria-pressed", state.activeVariant === "alternate" ? "true" : "false");
+    }
+
+    function renderBatchSummary() {
+        const batch = boot.batches.find((item) => Number(item.batch_id) === Number($("batch-select").value));
+        const items = Number(batch?._item_count || 0);
+        const labels = items * (state.config.print_mode === "paired" ? 2 : 1);
+        $("batch-output-summary").textContent = items
+            ? `${items} ejemplares → ${labels} etiquetas en el PDF`
+            : "Seleccione un lote con ejemplares para exportar.";
     }
 
     function physicalTemplate() {
@@ -210,7 +259,7 @@
         const canvas = $("label-canvas");
         canvas.replaceChildren();
         state.overflowing.clear();
-        state.config.blocks.forEach((item) => {
+        currentBlocks().forEach((item) => {
             const node = document.createElement("div");
             node.className = "vle-canvas-block" + (item.id === state.selectedBlockId ? " is-selected" : "");
             node.dataset.id = item.id;
@@ -272,7 +321,7 @@
 
     function measureOverflow() {
         document.querySelectorAll(".vle-canvas-block").forEach((node) => {
-            const item = state.config.blocks.find((candidate) => candidate.id === node.dataset.id);
+            const item = currentBlocks().find((candidate) => candidate.id === node.dataset.id);
             const content = node.querySelector(".vle-canvas-text, .vle-barcode-value");
             if (!item || !content) return;
             const initialOverflow = content.scrollWidth > content.clientWidth + 1 || content.scrollHeight > content.clientHeight + 1;
@@ -300,7 +349,7 @@
     function renderBlockList() {
         const list = $("block-list");
         list.replaceChildren();
-        state.config.blocks.forEach((item) => {
+        currentBlocks().forEach((item) => {
             const li = document.createElement("li");
             const button = document.createElement("button");
             button.type = "button";
@@ -425,7 +474,7 @@
         const item = type === "barcode"
             ? block(id, "barcode", 10, 60, 80, 30, "{{barcode}}", { show_value: true, align: "center", font_size: 6 })
             : block(id, "text", 10, 10, 80, 20, "{{title}}", {});
-        state.config.blocks.push(item);
+        currentBlocks().push(item);
         state.selectedBlockId = id;
         setDirty(true);
         renderAll();
@@ -434,7 +483,7 @@
     function uniqueId(prefix) {
         let counter = 1;
         let id = prefix;
-        const ids = new Set(state.config.blocks.map((item) => item.id));
+        const ids = new Set(currentBlocks().map((item) => item.id));
         while (ids.has(id)) id = `${prefix}-${++counter}`;
         return id;
     }
@@ -446,7 +495,7 @@
         copy.id = uniqueId(`${item.id}-copia`);
         copy.x = clamp(item.x + 3, 0, 100 - item.width);
         copy.y = clamp(item.y + 3, 0, 100 - item.height);
-        state.config.blocks.push(copy);
+        currentBlocks().push(copy);
         state.selectedBlockId = copy.id;
         setDirty(true);
         renderAll();
@@ -454,9 +503,11 @@
 
     function deleteBlock() {
         if (!state.selectedBlockId) return;
-        const index = state.config.blocks.findIndex((item) => item.id === state.selectedBlockId);
-        state.config.blocks.splice(index, 1);
-        state.selectedBlockId = state.config.blocks[Math.max(0, index - 1)]?.id || null;
+        const blocks = currentBlocks();
+        const index = blocks.findIndex((item) => item.id === state.selectedBlockId);
+        if (index < 0) return;
+        blocks.splice(index, 1);
+        state.selectedBlockId = blocks[Math.max(0, index - 1)]?.id || null;
         setDirty(true);
         renderAll();
     }
@@ -476,7 +527,7 @@
 
     function beginPointerAction(event) {
         const node = event.currentTarget;
-        const item = state.config.blocks.find((candidate) => candidate.id === node.dataset.id);
+        const item = currentBlocks().find((candidate) => candidate.id === node.dataset.id);
         if (!item) return;
         event.preventDefault();
         event.stopPropagation();
@@ -520,6 +571,10 @@
         const params = new URLSearchParams({ class: boot.plugin_class, method: "tool", action: "sample", batch_id: batchId });
         try {
             const response = await fetch(`${boot.run_url}?${params}`, { credentials: "same-origin", headers: { Accept: "application/json" } });
+            const contentType = response.headers.get("content-type") || "";
+            if (!contentType.includes("application/json")) {
+                throw new Error("La sesión de Koha venció o la respuesta del servidor no es válida");
+            }
             const payload = await response.json();
             if (!response.ok || payload.error) throw new Error(payload.error || "No se pudo cargar la muestra");
             state.sample = payload;
@@ -546,8 +601,20 @@
         $("profile-select").addEventListener("change", () => { setDirty(true); renderAll(); });
         $("barcode-type").addEventListener("change", () => setDirty(true));
         $("design-name").addEventListener("input", () => setDirty(true));
-        $("batch-select").addEventListener("change", loadSample);
+        $("batch-select").addEventListener("change", () => { renderBatchSummary(); loadSample(); });
         $("show-guides").addEventListener("change", (event) => { state.config.show_guides = event.target.checked; setDirty(true); });
+        $("paired-mode").addEventListener("change", (event) => {
+            state.config.print_mode = event.target.checked ? "paired" : "single";
+            if (state.config.print_mode === "paired" && !state.config.alternate_blocks.length) {
+                state.config.alternate_blocks = cloneBlocksForAlternate(state.config.blocks);
+            }
+            if (state.config.print_mode === "single") state.activeVariant = "primary";
+            state.selectedBlockId = currentBlocks()[0]?.id || null;
+            setDirty(true);
+            renderAll();
+        });
+        $("variant-primary").onclick = () => switchVariant("primary");
+        $("variant-alternate").onclick = () => switchVariant("alternate");
         $("new-design").onclick = () => loadDesign(0);
         $("add-text").onclick = () => addBlock("text");
         $("add-barcode").onclick = () => addBlock("barcode");
@@ -590,10 +657,13 @@
         });
         $("download-pdf").onclick = () => {
             if (!state.designId || !boot.designs.some((item) => Number(item.design_id) === state.designId)) {
-                window.alert("Guarde primero el diseño visual para generar el PDF.");
+                window.alert("Guarde primero el diseño visual para exportar el lote completo.");
                 return;
             }
-            if (state.dirty && !window.confirm("El PDF usará la última versión guardada. ¿Desea continuar?")) return;
+            if (state.dirty) {
+                window.alert("Guarde los cambios del diseño antes de exportar el lote completo.");
+                return;
+            }
             const batchId = $("batch-select").value;
             if (!batchId) { window.alert("Seleccione un lote con ejemplares."); return; }
             const params = new URLSearchParams({
@@ -628,6 +698,13 @@
             event.preventDefault();
             event.returnValue = "";
         });
+    }
+
+    function switchVariant(variant) {
+        if (variant === "alternate" && state.config.print_mode !== "paired") return;
+        state.activeVariant = variant;
+        state.selectedBlockId = currentBlocks()[0]?.id || null;
+        renderAll();
     }
 
     initializeSelects();

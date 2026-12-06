@@ -4,7 +4,7 @@ Plugin para Koha 24.11 que agrega un editor visual por bloques al creador de
 etiquetas. Utiliza los lotes, las plantillas de hoja y los perfiles de impresora
 existentes en Koha, sin reemplazarlos ni modificarlos.
 
-La versión actual es `0.4.0` y fue validada con Koha `24.11.21`. La interfaz
+La versión actual es `0.5.0` y fue validada con Koha `24.11.21`. La interfaz
 está disponible en español.
 
 Desde `0.4.0`, la clase técnica es
@@ -19,29 +19,33 @@ El paquete instalable se publica en la sección
 [Releases](https://github.com/lzappani/koha-plugin-visual-label-editor/releases).
 Para la versión actual:
 
-- [`koha-plugin-visual-label-editor-0.4.0.kpz`](https://github.com/lzappani/koha-plugin-visual-label-editor/releases/download/v0.4.0/koha-plugin-visual-label-editor-0.4.0.kpz)
-- [`koha-plugin-visual-label-editor-0.4.0.kpz.sha256`](https://github.com/lzappani/koha-plugin-visual-label-editor/releases/download/v0.4.0/koha-plugin-visual-label-editor-0.4.0.kpz.sha256)
+- [`koha-plugin-visual-label-editor-0.5.0.kpz`](https://github.com/lzappani/koha-plugin-visual-label-editor/releases/download/v0.5.0/koha-plugin-visual-label-editor-0.5.0.kpz)
+- [`koha-plugin-visual-label-editor-0.5.0.kpz.sha256`](https://github.com/lzappani/koha-plugin-visual-label-editor/releases/download/v0.5.0/koha-plugin-visual-label-editor-0.5.0.kpz.sha256)
 
 Compruebe la suma antes de instalar:
 
 ```sh
-sha256sum -c koha-plugin-visual-label-editor-0.4.0.kpz.sha256
+sha256sum -c koha-plugin-visual-label-editor-0.5.0.kpz.sha256
 ```
 
 En macOS:
 
 ```sh
-shasum -a 256 -c koha-plugin-visual-label-editor-0.4.0.kpz.sha256
+shasum -a 256 -c koha-plugin-visual-label-editor-0.5.0.kpz.sha256
 ```
 
 Después, cargue el archivo `.kpz` desde **Administración > Plugins > Subir
 plugin**. El servidor debe tener habilitados los plugins y la carga de plugins.
 
 Si está instalada una versión `0.3.x`, desinstálela desde Koha y luego cargue
-`0.4.0`. El método de desinstalación anterior no elimina la tabla de diseños.
+`0.5.0`. El método de desinstalación anterior no elimina la tabla de diseños.
 Abra la herramienta desde **Administración > Complementos > Acciones** la
 primera vez; este acceso no depende de que Plack haya renovado los enlaces del
 menú global.
+
+Si ya está instalada `0.4.0`, cargue `0.5.0` como una actualización normal.
+La clase, el espacio de nombres y la tabla de diseños son los mismos; no hace
+falta desinstalar el plugin ni recrear los diseños.
 
 El editor queda disponible dentro del creador de etiquetas de la interfaz
 administrativa. El plugin agrega accesos al editor, pero no sustituye ninguna
@@ -57,7 +61,13 @@ barras. Los bloques pueden moverse, redimensionarse y configurarse para:
 - leer cualquier subcampo MARC;
 - combinar un dato con texto fijo anterior o posterior;
 - ajustar, envolver o recortar texto que excede el espacio disponible;
+- crear dos etiquetas consecutivas por ejemplar y editar cada variante por
+  separado;
 - generar un PDF con las medidas de una plantilla y un perfil nativos.
+
+La exportación procesa el lote nativo completo y requiere guardar primero el
+diseño visual. El editor muestra de antemano cuántas etiquetas contendrá el
+PDF.
 
 Los diseños se guardan en una tabla propia. El plugin solo consulta los lotes,
 plantillas y perfiles del creador de etiquetas. Desinstalarlo no elimina los
@@ -69,7 +79,7 @@ diseños visuales guardados, para evitar pérdida accidental de trabajo.
 - Los bloques admiten texto y códigos de barras; todavía no admiten imágenes ni
   rotación.
 - La vista previa del navegador aproxima las fuentes del PDF. La comprobación
-  final debe hacerse con **Previsualizar PDF**.
+  final debe hacerse con **Exportar lote completo (PDF)**.
 - La creación y administración de lotes, plantillas y perfiles continúa en las
   pantallas nativas de Koha.
 
