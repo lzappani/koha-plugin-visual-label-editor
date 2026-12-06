@@ -3,6 +3,16 @@
 Este archivo registra los cambios visibles para quienes instalan o administran
 el plugin.
 
+## 0.4.0 — 2026-12-05
+
+- Nueva identidad técnica `VisualLabelStudio`, instalada por Koha como una
+  clase distinta de `VisualLabelEditor`.
+- Carga inicial independiente de una copia anterior retenida en memoria por
+  Plack.
+- Conservación explícita de la tabla histórica y de los diseños existentes.
+- Identificadores y enlaces propios para evitar colisiones con el complemento
+  anterior.
+
 ## 0.3.2 — 2026-12-04
 
 - JavaScript y CSS entregados dentro de la respuesta autenticada del plugin.

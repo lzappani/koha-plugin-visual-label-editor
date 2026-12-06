@@ -1,7 +1,7 @@
 # Copyright (C) 2026 Leandro Zappani
 # SPDX-License-Identifier: GPL-3.0-only
 
-package Koha::Plugin::Ar::Bibliotech::VisualLabelEditor;
+package Koha::Plugin::Ar::Bibliotech::VisualLabelStudio;
 
 use Modern::Perl;
 use utf8;
@@ -20,19 +20,19 @@ use Koha::Token;
 use Mojo::JSON qw(decode_json encode_json);
 use Scalar::Util qw(looks_like_number);
 
-use Koha::Plugin::Ar::Bibliotech::VisualLabelEditor::Renderer;
+use Koha::Plugin::Ar::Bibliotech::VisualLabelStudio::Renderer;
 
-our $VERSION = '0.3.2';
+our $VERSION = '0.4.0';
 our $metadata = {
     name            => 'Editor visual de etiquetas',
     author          => 'Bibliotech',
     description     => 'Editor visual complementario que consulta lotes, plantillas y perfiles de Koha sin modificarlos.',
     date_authored   => '2026-12-04',
-    date_updated    => '2026-12-04',
+    date_updated    => '2026-12-05',
     minimum_version => '24.11.00.000',
     maximum_version => undef,
     version         => $VERSION,
-    namespace       => 'visual_label_editor',
+    namespace       => 'visual_label_studio',
 };
 
 sub new {
@@ -81,17 +81,17 @@ sub intranet_js {
 <script>
 (function () {
     "use strict";
-    var editorUrl = "/cgi-bin/koha/plugins/run.pl?class=Koha%3A%3APlugin%3A%3AAr%3A%3ABibliotech%3A%3AVisualLabelEditor&method=tool";
+    var editorUrl = "/cgi-bin/koha/plugins/run.pl?class=Koha%3A%3APlugin%3A%3AAr%3A%3ABibliotech%3A%3AVisualLabelStudio&method=tool";
     var labelHome = document.querySelector('#navmenulist a[href$="/cgi-bin/koha/labels/label-home.pl"]');
 
-    if (labelHome && !document.getElementById("visual-label-editor-menu-link")) {
+    if (labelHome && !document.getElementById("visual-label-studio-menu-link")) {
         var menuItem = document.createElement("li");
         var menuLink = document.createElement("a");
-        menuLink.id = "visual-label-editor-menu-link";
+        menuLink.id = "visual-label-studio-menu-link";
         menuLink.href = editorUrl;
         menuLink.textContent = "Editor visual de etiquetas";
         if (window.location.pathname === "/cgi-bin/koha/plugins/run.pl" &&
-            new URLSearchParams(window.location.search).get("class") === "Koha::Plugin::Ar::Bibliotech::VisualLabelEditor") {
+            new URLSearchParams(window.location.search).get("class") === "Koha::Plugin::Ar::Bibliotech::VisualLabelStudio") {
             menuLink.classList.add("current");
         }
         menuItem.appendChild(menuLink);
@@ -99,13 +99,13 @@ sub intranet_js {
     }
 
     if (window.location.pathname.indexOf("/cgi-bin/koha/labels/") === 0 &&
-        !document.getElementById("visual-label-editor-toolbar-link")) {
+        !document.getElementById("visual-label-studio-toolbar-link")) {
         var toolbar = document.getElementById("toolbar");
         if (toolbar) {
             var group = document.createElement("div");
             var button = document.createElement("a");
             group.className = "btn-group";
-            button.id = "visual-label-editor-toolbar-link";
+            button.id = "visual-label-studio-toolbar-link";
             button.className = "btn btn-default";
             button.href = editorUrl;
             button.innerHTML = '<i class="fa-solid fa-object-group" aria-hidden="true"></i> Editor visual';
@@ -113,6 +113,18 @@ sub intranet_js {
             toolbar.appendChild(group);
         }
     }
+
+    // Un trabajador de Plack puede conservar temporalmente el hook de la
+    // identidad anterior después de desinstalarla. Esperar al final del ciclo
+    // permite retirar esos enlaces aunque el hook antiguo se ejecute después.
+    window.setTimeout(function () {
+        ["visual-label-editor-menu-link", "visual-label-editor-toolbar-link"].forEach(function (id) {
+            var legacyLink = document.getElementById(id);
+            if (!legacyLink) return;
+            var wrapper = legacyLink.closest("li, .btn-group");
+            (wrapper || legacyLink).remove();
+        });
+    }, 0);
 }());
 </script>
 JS
@@ -282,7 +294,7 @@ sub _sample_response {
         return $self->output( encode_json( { error => 'Lote inválido.' } ), 'json', '400 Bad Request' );
     }
 
-    my $renderer = Koha::Plugin::Ar::Bibliotech::VisualLabelEditor::Renderer->new;
+    my $renderer = Koha::Plugin::Ar::Bibliotech::VisualLabelStudio::Renderer->new;
     my $data;
     eval {
         my $batch = C4::Labels::Batch->retrieve( batch_id => $batch_id );
@@ -316,7 +328,7 @@ sub _pdf_response {
     die 'El diseño todavía no tiene una configuración visual guardada.' unless $row;
 
     my $config = _sanitize_config( $row->{config_json} );
-    my $renderer = Koha::Plugin::Ar::Bibliotech::VisualLabelEditor::Renderer->new;
+    my $renderer = Koha::Plugin::Ar::Bibliotech::VisualLabelStudio::Renderer->new;
     return $renderer->render_pdf(
         cgi         => $cgi,
         template_id => $row->{template_id},
@@ -357,12 +369,15 @@ sub _csrf_is_valid {
 
 sub _design_table {
     my ($self) = @_;
-    return $self->get_qualified_table_name('visual_designs');
+    # La identidad cambió en 0.4.0 para que Koha pueda cargar el complemento
+    # como una clase nueva sin depender de un reinicio de Plack. Conservar el
+    # nombre histórico permite reutilizar los diseños de VisualLabelEditor.
+    return 'koha_plugin_ar_bibliotech_visuallabeleditor_visual_designs';
 }
 
 sub _legacy_design_table {
     my ($self) = @_;
-    return $self->get_qualified_table_name('designs');
+    return 'koha_plugin_ar_bibliotech_visuallabeleditor_designs';
 }
 
 sub _migrate_legacy_designs {

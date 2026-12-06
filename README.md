@@ -4,8 +4,14 @@ Plugin para Koha 24.11 que agrega un editor visual por bloques al creador de
 etiquetas. Utiliza los lotes, las plantillas de hoja y los perfiles de impresora
 existentes en Koha, sin reemplazarlos ni modificarlos.
 
-La versión actual es `0.3.2` y fue validada con Koha `24.11.21`. La interfaz
+La versión actual es `0.4.0` y fue validada con Koha `24.11.21`. La interfaz
 está disponible en español.
+
+Desde `0.4.0`, la clase técnica es
+`Koha::Plugin::Ar::Bibliotech::VisualLabelStudio`. Koha la instala como un
+complemento distinto de `VisualLabelEditor`, lo que permite activarla aun si
+un proceso Plack conserva en memoria la clase anterior. La tabla histórica de
+diseños se mantiene deliberadamente para conservar los datos existentes.
 
 ## Descarga e instalación
 
@@ -13,23 +19,29 @@ El paquete instalable se publica en la sección
 [Releases](https://github.com/lzappani/koha-plugin-visual-label-editor/releases).
 Para la versión actual:
 
-- [`koha-plugin-visual-label-editor-0.3.2.kpz`](https://github.com/lzappani/koha-plugin-visual-label-editor/releases/download/v0.3.2/koha-plugin-visual-label-editor-0.3.2.kpz)
-- [`koha-plugin-visual-label-editor-0.3.2.kpz.sha256`](https://github.com/lzappani/koha-plugin-visual-label-editor/releases/download/v0.3.2/koha-plugin-visual-label-editor-0.3.2.kpz.sha256)
+- [`koha-plugin-visual-label-editor-0.4.0.kpz`](https://github.com/lzappani/koha-plugin-visual-label-editor/releases/download/v0.4.0/koha-plugin-visual-label-editor-0.4.0.kpz)
+- [`koha-plugin-visual-label-editor-0.4.0.kpz.sha256`](https://github.com/lzappani/koha-plugin-visual-label-editor/releases/download/v0.4.0/koha-plugin-visual-label-editor-0.4.0.kpz.sha256)
 
 Compruebe la suma antes de instalar:
 
 ```sh
-sha256sum -c koha-plugin-visual-label-editor-0.3.2.kpz.sha256
+sha256sum -c koha-plugin-visual-label-editor-0.4.0.kpz.sha256
 ```
 
 En macOS:
 
 ```sh
-shasum -a 256 -c koha-plugin-visual-label-editor-0.3.2.kpz.sha256
+shasum -a 256 -c koha-plugin-visual-label-editor-0.4.0.kpz.sha256
 ```
 
 Después, cargue el archivo `.kpz` desde **Administración > Plugins > Subir
 plugin**. El servidor debe tener habilitados los plugins y la carga de plugins.
+
+Si está instalada una versión `0.3.x`, desinstálela desde Koha y luego cargue
+`0.4.0`. El método de desinstalación anterior no elimina la tabla de diseños.
+Abra la herramienta desde **Administración > Complementos > Acciones** la
+primera vez; este acceso no depende de que Plack haya renovado los enlaces del
+menú global.
 
 El editor queda disponible dentro del creador de etiquetas de la interfaz
 administrativa. El plugin agrega accesos al editor, pero no sustituye ninguna

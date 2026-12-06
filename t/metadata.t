@@ -5,7 +5,7 @@ use FindBin qw($Bin);
 use Test::More;
 
 my $root = "$Bin/..";
-my $module = "$root/Koha/Plugin/Ar/Bibliotech/VisualLabelEditor.pm";
+my $module = "$root/Koha/Plugin/Ar/Bibliotech/VisualLabelStudio.pm";
 
 open my $fh, '<:encoding(UTF-8)', $module
     or die "No se pudo abrir $module: $!";
@@ -17,11 +17,27 @@ ok( $version, 'el módulo declara una versión' );
 like( $version // '', qr/^\d+\.\d+\.\d+$/, 'la versión usa SemVer de tres componentes' );
 like( $source, qr/version\s*=>\s*\$VERSION/, 'los metadatos reutilizan la versión del módulo' );
 like( $source, qr/minimum_version\s*=>\s*'24\.11\.00\.000'/, 'la versión mínima de Koha está declarada' );
-like( $source, qr/namespace\s*=>\s*'visual_label_editor'/, 'el espacio de nombres es estable' );
+like( $source, qr/^package Koha::Plugin::Ar::Bibliotech::VisualLabelStudio;/m, 'la clase nueva está declarada' );
+like( $source, qr/namespace\s*=>\s*'visual_label_studio'/, 'el espacio de nombres nuevo está declarado' );
+like(
+    $source,
+    qr/return 'koha_plugin_ar_bibliotech_visuallabeleditor_visual_designs'/,
+    'la identidad nueva conserva la tabla histórica de diseños'
+);
+unlike(
+    $source,
+    qr/class=Koha%3A%3APlugin%3A%3AAr%3A%3ABibliotech%3A%3AVisualLabelEditor&method=tool/,
+    'los enlaces no vuelven a la clase anterior'
+);
+like(
+    $source,
+    qr/visual-label-editor-menu-link.*visual-label-editor-toolbar-link/s,
+    'el hook nuevo retira accesos residuales de la identidad anterior'
+);
 like( $source, qr/Copyright \(C\) 2026 Leandro Zappani/, 'el titular de copyright está declarado' );
 like( $source, qr/SPDX-License-Identifier: GPL-3\.0-only/, 'el identificador SPDX está declarado' );
 
-my $template_file = "$root/Koha/Plugin/Ar/Bibliotech/VisualLabelEditor/templates/editor.tt";
+my $template_file = "$root/Koha/Plugin/Ar/Bibliotech/VisualLabelStudio/templates/editor.tt";
 open my $template_fh, '<:encoding(UTF-8)', $template_file
     or die "No se pudo abrir $template_file: $!";
 my $template_source = do { local $/; <$template_fh> };

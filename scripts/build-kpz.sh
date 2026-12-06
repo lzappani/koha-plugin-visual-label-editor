@@ -2,7 +2,7 @@
 set -eu
 
 PLUGIN_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
-MAIN_MODULE="$PLUGIN_DIR/Koha/Plugin/Ar/Bibliotech/VisualLabelEditor.pm"
+MAIN_MODULE="$PLUGIN_DIR/Koha/Plugin/Ar/Bibliotech/VisualLabelStudio.pm"
 REPOSITORY_URL="https://github.com/lzappani/koha-plugin-visual-label-editor"
 
 VERSION=$(perl -ne 'if (/^our \$VERSION = '\''([^'\'']+)'\'';/) { print $1; exit }' "$MAIN_MODULE")
@@ -21,7 +21,7 @@ OUTPUT_DIR="$PLUGIN_DIR/dist"
 OUTPUT="$OUTPUT_DIR/koha-plugin-visual-label-editor-$VERSION.kpz"
 CHECKSUM="$OUTPUT.sha256"
 BUILD_DIR=$(mktemp -d "${TMPDIR:-/tmp}/koha-visual-label.XXXXXX")
-PACKAGE_DOC_DIR="$BUILD_DIR/Koha/Plugin/Ar/Bibliotech/VisualLabelEditor"
+PACKAGE_DOC_DIR="$BUILD_DIR/Koha/Plugin/Ar/Bibliotech/VisualLabelStudio"
 BUILD_INFO="$PACKAGE_DOC_DIR/BUILD-INFO"
 
 cleanup() {

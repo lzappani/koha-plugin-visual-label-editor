@@ -2,8 +2,8 @@
 set -eu
 
 PLUGIN_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
-MAIN_MODULE="$PLUGIN_DIR/Koha/Plugin/Ar/Bibliotech/VisualLabelEditor.pm"
-JAVASCRIPT="$PLUGIN_DIR/Koha/Plugin/Ar/Bibliotech/VisualLabelEditor/static/editor.js"
+MAIN_MODULE="$PLUGIN_DIR/Koha/Plugin/Ar/Bibliotech/VisualLabelStudio.pm"
+JAVASCRIPT="$PLUGIN_DIR/Koha/Plugin/Ar/Bibliotech/VisualLabelStudio/static/editor.js"
 
 cd "$PLUGIN_DIR"
 
@@ -16,10 +16,10 @@ VERSION=$(perl -ne 'if (/^our \$VERSION = '\''([^'\'']+)'\'';/) { print $1; exit
 
 PACKAGE="dist/koha-plugin-visual-label-editor-$VERSION.kpz"
 unzip -t "$PACKAGE" >/dev/null
-unzip -Z1 "$PACKAGE" | grep -qx 'Koha/Plugin/Ar/Bibliotech/VisualLabelEditor.pm'
-unzip -Z1 "$PACKAGE" | grep -qx 'Koha/Plugin/Ar/Bibliotech/VisualLabelEditor/BUILD-INFO'
-unzip -Z1 "$PACKAGE" | grep -qx 'Koha/Plugin/Ar/Bibliotech/VisualLabelEditor/COPYRIGHT'
-unzip -Z1 "$PACKAGE" | grep -qx 'Koha/Plugin/Ar/Bibliotech/VisualLabelEditor/LICENSE'
+unzip -Z1 "$PACKAGE" | grep -qx 'Koha/Plugin/Ar/Bibliotech/VisualLabelStudio.pm'
+unzip -Z1 "$PACKAGE" | grep -qx 'Koha/Plugin/Ar/Bibliotech/VisualLabelStudio/BUILD-INFO'
+unzip -Z1 "$PACKAGE" | grep -qx 'Koha/Plugin/Ar/Bibliotech/VisualLabelStudio/COPYRIGHT'
+unzip -Z1 "$PACKAGE" | grep -qx 'Koha/Plugin/Ar/Bibliotech/VisualLabelStudio/LICENSE'
 
 if command -v sha256sum >/dev/null 2>&1; then
     (
