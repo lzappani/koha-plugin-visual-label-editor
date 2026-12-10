@@ -1,5 +1,7 @@
 #!/bin/sh
 set -eu
+export LC_ALL=C TZ=UTC
+umask 022
 
 PLUGIN_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 MAIN_MODULE="$PLUGIN_DIR/Koha/Plugin/Ar/Bibliotech/VisualLabelStudio.pm"
@@ -30,9 +32,16 @@ cleanup() {
 trap cleanup EXIT HUP INT TERM
 
 mkdir -p "$OUTPUT_DIR"
-cp -R "$PLUGIN_DIR/Koha" "$BUILD_DIR/Koha"
-cp "$PLUGIN_DIR/LICENSE" "$PACKAGE_DOC_DIR/LICENSE"
-cp "$PLUGIN_DIR/COPYRIGHT" "$PACKAGE_DOC_DIR/COPYRIGHT"
+# Incluir solo fuentes rastreadas. El orden y los permisos no dependen
+# del sistema de archivos de quien construya el paquete.
+cd "$PLUGIN_DIR"
+git ls-files -- Koha > "$BUILD_DIR/files"
+while IFS= read -r source; do
+    test -f "$source" && test ! -L "$source" || exit 1
+    mkdir -p "$BUILD_DIR/$(dirname "$source")"
+    cp "$source" "$BUILD_DIR/$source"
+done < "$BUILD_DIR/files"
+cp LICENSE COPYRIGHT "$PACKAGE_DOC_DIR/"
 
 {
     printf 'Version: %s\n' "$VERSION"
@@ -43,12 +52,13 @@ cp "$PLUGIN_DIR/COPYRIGHT" "$PACKAGE_DOC_DIR/COPYRIGHT"
 
 # Normalizar metadatos del archivo para que dos compilaciones del mismo commit
 # produzcan el mismo paquete.
+find "$BUILD_DIR/Koha" -type f -exec chmod 644 {} +
 find "$BUILD_DIR/Koha" -exec touch -t 202001010000 {} +
 
 rm -f "$OUTPUT" "$CHECKSUM"
 (
     cd "$BUILD_DIR"
-    zip -X -qr "$OUTPUT" Koha
+    find Koha -type f | sort | zip -X -q -0 "$OUTPUT" -@
 )
 
 if command -v sha256sum >/dev/null 2>&1; then

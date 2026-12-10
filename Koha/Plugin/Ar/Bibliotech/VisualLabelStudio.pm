@@ -9,6 +9,10 @@ use utf8;
 use base qw(Koha::Plugins::Base);
 
 use C4::Context;
+use C4::Auth ();
+use Digest::SHA qw(sha256_hex);
+use Koha::Database;
+use POSIX qw(isfinite);
 use C4::Creators qw(
     get_all_profiles
     get_all_templates
@@ -22,13 +26,13 @@ use Scalar::Util qw(looks_like_number);
 use Koha::Plugin::Ar::Bibliotech::VisualLabelStudio::Renderer;
 use Koha::Plugin::Ar::Bibliotech::VisualLabelStudio::Text qw(normalize_structure normalize_text);
 
-our $VERSION = '0.5.0';
+our $VERSION = '0.5.1';
 our $metadata = {
     name            => 'Editor visual de etiquetas',
     author          => 'Bibliotech',
     description     => 'Editor visual complementario que consulta lotes, plantillas y perfiles de Koha sin modificarlos.',
     date_authored   => '2026-12-04',
-    date_updated    => '2026-12-05',
+    date_updated    => '2026-12-10',
     minimum_version => '24.11.00.000',
     maximum_version => undef,
     version         => $VERSION,
@@ -130,45 +134,56 @@ sub intranet_js {
 JS
 }
 
+# Solo se exponen mensajes preparados por el complemento. Los errores de
+# DBI, de las plantillas y de terceros quedan en el registro del servidor.
+sub _reject {
+    my ( $message, $status ) = @_;
+    # En la intranet de Koha, Apache puede sustituir los errores 400 por HTML.
+    # Devolver 422 permite que el editor muestre qué dato hay que corregir.
+    die { message => $message, status => $status || '422 Unprocessable Entity' };
+}
+
 sub tool {
-    my ( $self, $args ) = @_;
-    my $cgi    = $self->{cgi};
-    my $action = scalar( $cgi->param('action') ) || 'editor';
-
-    if ( $action eq 'sample' ) {
-        return $self->_sample_response;
-    }
-    if ( $action eq 'pdf' ) {
-        return $self->_pdf_response;
-    }
-
-    my ( $message, $error, $selected_design_id );
-    if ( $cgi->request_method eq 'POST' && $action eq 'save' ) {
-        if ( !$self->_csrf_is_valid ) {
-            $error = 'La sesión venció o el token de seguridad no es válido. Recargue la página.';
+    my ($self) = @_;
+    my $cgi = $self->{cgi};
+    my $action = scalar $cgi->param('action') || 'editor';
+    my $ok = eval {
+        my $env = C4::Context->userenv;
+        _reject( 'No tiene permisos para crear etiquetas en esta biblioteca.', '403 Forbidden' )
+            unless $env && $env->{id} && length($env->{branch} // '')
+            && C4::Auth::haspermission( $env->{id}, { plugins => 'tool', tools => 'label_creator' } );
+        if ( $action eq 'sample' ) {
+            $self->_sample_response;
+        }
+        elsif ( $action eq 'pdf' ) {
+            $self->_pdf_response;
+        }
+        elsif ( $action eq 'save' ) {
+            _reject( 'Vuelva a iniciar sesión antes de guardar.', '403 Forbidden' )
+                unless $cgi->request_method eq 'POST' && $self->_csrf_is_valid;
+            my $design = $self->_save_design;
+            $self->output( encode_json( { design => $design } ), 'json' );
         }
         else {
-            eval {
-                $selected_design_id = $self->_save_design;
-                $message = 'El diseño visual fue guardado por el complemento.';
-                1;
-            } or do {
-                my $exception = $@ || 'Error desconocido';
-                $exception =~ s/\s+$//;
-                $error = "No se pudo guardar: $exception";
-            };
+            $self->_render_editor;
         }
+        1;
+    };
+    return if $ok;
+    my $error = $@;
+    unless ( ref $error eq 'HASH' && $error->{message} && $error->{status} ) {
+        warn "VisualLabelStudio: $error";
+        $error = { message => 'No se pudo completar la operación. Consulte a TIC.', status => '500 Internal Server Error' };
     }
-
-    return $self->_render_editor(
-        message            => $message,
-        error              => $error,
-        selected_design_id => $selected_design_id,
-    );
+    return $self->output( encode_json( { error => $error->{message} } ), 'json', $error->{status} )
+        if $action eq 'save' || $action eq 'sample';
+    require HTML::Entities;
+    my $message = HTML::Entities::encode_entities( $error->{message} );
+    return $self->output_html( "<h1>Editor visual de etiquetas</h1><p>$message</p>", $error->{status} );
 }
 
 sub _render_editor {
-    my ( $self, %args ) = @_;
+    my ($self) = @_;
 
     my $templates = get_all_templates(
         {
@@ -183,9 +198,7 @@ sub _render_editor {
         }
     );
     my $batches = get_batch_summary(
-        {
-            filters => { creator => 'Labels' },
-        }
+        { filters => { creator => 'Labels', branch_code => [ C4::Context->userenv->{branch}, 'NB' ] } }
     );
 
     $templates = [] unless ref $templates eq 'ARRAY';
@@ -200,23 +213,30 @@ sub _render_editor {
         profiles           => $profiles,
         batches            => $batches,
         designs            => $designs,
-        selected_design_id => $args{selected_design_id},
         run_url            => '/cgi-bin/koha/plugins/run.pl',
         plugin_class       => __PACKAGE__,
     };
 
     my $session_id = scalar $self->{cgi}->cookie('CGISESSID');
     my $csrf_token = Koha::Token->new->generate_csrf( { session_id => $session_id } );
-    my $template   = $self->get_template( { file => 'templates/editor.tt' } );
+    my $template   = $self->get_template( { file => $self->_editor_template_file } );
     $template->param(
         bootstrap_json => _json_for_html($bootstrap),
         editor_css     => $self->_read_asset('static/editor.css'),
         editor_js      => $self->_read_asset('static/editor.js'),
         csrf_token     => $csrf_token,
-        message        => $args{message},
-        error          => $args{error},
     );
     return $self->output_html( $template->output );
+}
+
+sub _editor_template_file {
+    my ($self) = @_;
+
+    # Koha puede conservar las plantillas compiladas en template_cache_dir.
+    # El KPZ incluye la versión en el nombre para que una
+    # actualización nunca reutilice el .ttc generado por una versión anterior.
+    ( my $suffix = $VERSION ) =~ tr/./-/;
+    return "templates/editor-$suffix.tt";
 }
 
 sub _read_asset {
@@ -232,82 +252,98 @@ sub _read_asset {
     return $content;
 }
 
+# La firma incluye todo lo editable. No depende de la resolución del
+# TIMESTAMP y permite detectar dos ediciones dentro del mismo segundo.
+sub _design_row {
+    my ($row) = @_;
+    $row->{revision} = sha256_hex( encode_json( [ @{$row}{qw(name template_id profile_id barcode_type config_json)} ] ) );
+    $row->{profile_id} ||= 0;
+    my $raw = delete $row->{config_json};
+    $row->{config} = eval { _sanitize_config($raw) };
+    $row->{unreadable} = 1 unless $row->{config};
+    $row->{name} = normalize_text( $row->{name} );
+    return $row;
+}
+
+sub _load_designs {
+    my ( $self, $id, $lock ) = @_;
+    my $table = $self->_design_table;
+    my $sql = qq{SELECT design_id, name, template_id, profile_id, barcode_type, config_json FROM `$table`};
+    $sql .= defined $id ? ' WHERE design_id = ?' : ' ORDER BY name, design_id';
+    $sql .= ' FOR UPDATE' if $lock;
+    my $rows = C4::Context->dbh->selectall_arrayref(
+        $sql, { Slice => {} }, defined $id ? ($id) : ()
+    );
+    return [ map { _design_row($_) } @$rows ];
+}
+
+sub _current_design {
+    my ( $self, $id, $lock ) = @_;
+    my $row = $self->_load_designs( $id, $lock )->[0];
+    _reject('El diseño no existe o tiene una configuración ilegible.') unless $row && !$row->{unreadable};
+    _reject( 'Otra sesión cambió el diseño. Abra la versión actual antes de continuar.', '409 Conflict' )
+        unless ( scalar $self->{cgi}->param('revision') // '' ) eq $row->{revision};
+    return $row;
+}
+
 sub _save_design {
     my ($self) = @_;
     my $cgi = $self->{cgi};
-
-    my $design_id   = _positive_integer( scalar $cgi->param('design_id'),   1 );
-    my $template_id = _positive_integer( scalar $cgi->param('template_id'), 0 )
-        or die 'Debe seleccionar una plantilla nativa.';
+    my $design_id = _positive_integer( scalar $cgi->param('design_id'), 1 );
+    my $template_id = _positive_integer( scalar $cgi->param('template_id'), 0 );
     my $profile_id = _positive_integer( scalar $cgi->param('profile_id'), 1 );
-    my $config     = _sanitize_config( scalar $cgi->param('config_json') );
-    my $name = _trimmed( scalar $cgi->param('design_name'), 191 ) || 'Diseño visual';
-    my $barcode_type = _enum(
-        scalar $cgi->param('barcode_type'),
-        [qw(CODE39 CODE39MOD CODE39MOD10 COOP2OF5 EAN13 INDUSTRIAL2OF5)],
-        'CODE39'
-    );
-
-    my $template = C4::Labels::Template->retrieve( template_id => $template_id );
-    die 'La plantilla seleccionada ya no existe.' unless ref $template;
-    if ($profile_id) {
-        my $profile = C4::Labels::Profile->retrieve( profile_id => $profile_id );
-        die 'El perfil seleccionado ya no existe.' unless ref $profile;
-    }
+    my $config = _sanitize_config( scalar $cgi->param('config_json') );
+    my $name = _trimmed( scalar $cgi->param('design_name'), 191 );
+    _reject('Escriba el nombre del diseño.') unless length $name;
+    my $barcode_type = _enum( scalar $cgi->param('barcode_type'),
+        [qw(CODE39 CODE39MOD CODE39MOD10 COOP2OF5 EAN13 INDUSTRIAL2OF5)], '' );
+    _reject('Tipo de código de barras inválido.') unless $barcode_type;
+    my $dbh = C4::Context->dbh;
+    _reject('La plantilla seleccionada ya no existe.') unless $dbh->selectrow_array(
+        q{SELECT 1 FROM creator_templates WHERE template_id = ? AND creator = 'Labels'}, undef, $template_id );
+    _reject('El perfil seleccionado ya no existe.') if $profile_id && !$dbh->selectrow_array(
+        q{SELECT 1 FROM printers_profile WHERE profile_id = ? AND creator = 'Labels'}, undef, $profile_id );
 
     my $table = $self->_design_table;
-    my $dbh   = C4::Context->dbh;
-    my $user  = C4::Context->userenv ? C4::Context->userenv->{number} : undef;
+    my $json = encode_json($config);
+    utf8::decode($json); # DBI recibe caracteres, no octetos UTF-8.
+    my @values = ( $name, $template_id, $profile_id || undef, $barcode_type, $json, C4::Context->userenv->{number} );
+    my $guard = Koha::Database->new->schema->txn_scope_guard;
     if ($design_id) {
-        my ($exists) = $dbh->selectrow_array(
-            qq{SELECT 1 FROM `$table` WHERE design_id = ?}, undef, $design_id
-        );
-        die 'El diseño visual seleccionado ya no existe.' unless $exists;
+        $self->_current_design( $design_id, 1 );
         $dbh->do(
-            qq{UPDATE `$table`
-               SET name = ?, template_id = ?, profile_id = ?, barcode_type = ?,
-                   config_json = ?, updated_by = ?
-               WHERE design_id = ?},
-            undef,
-            $name, $template_id, $profile_id || undef, $barcode_type,
-            encode_json($config), $user, $design_id,
-        );
+            qq{UPDATE `$table` SET name = ?, template_id = ?, profile_id = ?, barcode_type = ?,
+                config_json = ?, updated_by = ? WHERE design_id = ?}, undef, @values, $design_id );
     }
     else {
         $dbh->do(
-            qq{INSERT INTO `$table`
-               (name, template_id, profile_id, barcode_type, config_json, updated_by)
-               VALUES (?, ?, ?, ?, ?, ?)},
-            undef,
-            $name, $template_id, $profile_id || undef, $barcode_type,
-            encode_json($config), $user,
-        );
+            qq{INSERT INTO `$table` (name, template_id, profile_id, barcode_type, config_json, updated_by)
+               VALUES (?, ?, ?, ?, ?, ?)}, undef, @values );
         $design_id = $dbh->{mysql_insertid};
     }
-    return $design_id;
+    my $saved = $self->_load_designs($design_id)->[0];
+    die 'Error al releer el diseño' unless $saved && !$saved->{unreadable};
+    $guard->commit;
+    return $saved;
+}
+
+# La API Batch->retrieve filtra solo por ID. Aplicar el alcance en la
+# misma consulta que obtiene los ejemplares, también para enlaces directos.
+sub _batch_items {
+    my ($batch_id) = @_;
+    my $items = C4::Context->dbh->selectall_arrayref(
+        q{SELECT item_number FROM creator_batches WHERE batch_id = ? AND creator = 'Labels'
+          AND branch_code IN (?, 'NB') ORDER BY label_id},
+        { Slice => {} }, $batch_id, C4::Context->userenv->{branch} );
+    _reject( 'El lote no está disponible en esta biblioteca.', '404 Not Found' ) unless @$items;
+    return $items;
 }
 
 sub _sample_response {
     my ($self) = @_;
-    my $batch_id = _positive_integer( scalar $self->{cgi}->param('batch_id'), 0 );
-    if ( !$batch_id ) {
-        return $self->output( encode_json( { error => 'Lote inválido.' } ), 'json', '400 Bad Request' );
-    }
-
+    my $items = _batch_items( _positive_integer( scalar $self->{cgi}->param('batch_id'), 0 ) );
     my $renderer = Koha::Plugin::Ar::Bibliotech::VisualLabelStudio::Renderer->new;
-    my $data;
-    eval {
-        my $batch = C4::Labels::Batch->retrieve( batch_id => $batch_id );
-        die 'El lote no existe.' unless ref $batch;
-        my $items = $batch->get_attr('items');
-        die 'El lote no contiene ejemplares.' unless ref $items eq 'ARRAY' && @$items;
-        $data = $renderer->item_data( $items->[0]{item_number} );
-        1;
-    } or do {
-        my $error = $@ || 'No se pudo obtener un ejemplar del lote.';
-        $error =~ s/\s+$//;
-        return $self->output( encode_json( { error => $error } ), 'json', '404 Not Found' );
-    };
+    my $data = $renderer->item_data( $items->[0]{item_number} );
     return $self->output( encode_json( normalize_structure($data) ), 'json' );
 }
 
@@ -315,45 +351,20 @@ sub _pdf_response {
     my ($self) = @_;
     my $cgi = $self->{cgi};
     my $design_id = _positive_integer( scalar $cgi->param('design_id'), 0 );
-    my $batch_id  = _positive_integer( scalar $cgi->param('batch_id'),  0 );
-    my $start     = _positive_integer( scalar $cgi->param('start_label'), 0 ) || 1;
-    die 'Diseño o lote inválido.' unless $design_id && $batch_id;
-    my $table = $self->_design_table;
-    my $row = C4::Context->dbh->selectrow_hashref(
-        qq{SELECT template_id, profile_id, barcode_type, config_json FROM `$table` WHERE design_id = ?},
-        undef,
-        $design_id,
-    );
-    die 'El diseño todavía no tiene una configuración visual guardada.' unless $row;
-
-    my $config = _sanitize_config( $row->{config_json} );
+    my $batch_id  = _positive_integer( scalar $cgi->param('batch_id'), 0 );
+    my $start = _positive_integer( scalar $cgi->param('start_label') // 1, 0 );
+    my $row = $self->_current_design($design_id);
     my $renderer = Koha::Plugin::Ar::Bibliotech::VisualLabelStudio::Renderer->new;
     return $renderer->render_pdf(
-        cgi         => $cgi,
-        template_id => $row->{template_id},
-        profile_id  => $row->{profile_id},
+        cgi          => $cgi,
+        template_id  => $row->{template_id},
+        profile_id   => $row->{profile_id},
         barcode_type => $row->{barcode_type},
-        batch_id    => $batch_id,
-        start_label => $start,
-        config      => $config,
+        batch_id     => $batch_id,
+        items        => _batch_items($batch_id),
+        start_label  => $start,
+        config       => $row->{config},
     );
-}
-
-sub _load_designs {
-    my ($self) = @_;
-    my $table = $self->_design_table;
-    my $rows = C4::Context->dbh->selectall_arrayref(
-        qq{SELECT design_id, name, template_id, profile_id, barcode_type, config_json, updated_on
-           FROM `$table` ORDER BY name, design_id},
-        { Slice => {} },
-    );
-    for my $row ( @{ $rows || [] } ) {
-        $row->{design_id}   = 0 + $row->{design_id};
-        $row->{template_id} = 0 + $row->{template_id};
-        $row->{profile_id}  = $row->{profile_id} ? 0 + $row->{profile_id} : 0;
-        $row->{config}      = eval { decode_json( delete $row->{config_json} ) } || {};
-    }
-    return $rows || [];
 }
 
 sub _csrf_is_valid {
@@ -392,30 +403,15 @@ sub _migrate_legacy_designs {
     );
     return 1 unless $exists;
 
-    my $rows = $dbh->selectall_arrayref(
-        qq{SELECT layout_id, template_id, profile_id, config_json, updated_by
-           FROM `$legacy`},
-        { Slice => {} },
-    );
-    for my $row ( @{ $rows || [] } ) {
-        my $layout = C4::Labels::Layout->retrieve( layout_id => $row->{layout_id} );
-        my $name = ref $layout
-            ? $layout->get_attr('layout_name')
-            : "Diseño visual importado $row->{layout_id}";
-        my $barcode_type = ref $layout
-            ? $layout->get_attr('barcode_type')
-            : 'CODE39';
-        $dbh->do(
-            qq{INSERT IGNORE INTO `$target`
-               (name, template_id, profile_id, barcode_type, config_json,
-                updated_by, legacy_layout_id)
-               VALUES (?, ?, ?, ?, ?, ?, ?)},
-            undef,
-            $name || "Diseño visual importado $row->{layout_id}",
-            $row->{template_id}, $row->{profile_id}, $barcode_type || 'CODE39',
-            $row->{config_json}, $row->{updated_by}, $row->{layout_id},
-        );
-    }
+    $dbh->do(qq{
+        INSERT INTO `$target` (name, template_id, profile_id, barcode_type, config_json, updated_by, legacy_layout_id)
+        SELECT COALESCE(NULLIF(l.layout_name, ''), CONCAT('Diseño visual importado ', d.layout_id)),
+               d.template_id, d.profile_id, COALESCE(l.barcode_type, 'CODE39'), d.config_json, d.updated_by, d.layout_id
+        FROM `$legacy` d LEFT JOIN creator_layouts l ON l.layout_id = d.layout_id AND l.creator = 'Labels'
+        LEFT JOIN `$target` t ON t.legacy_layout_id = d.layout_id
+        WHERE t.design_id IS NULL
+        ON DUPLICATE KEY UPDATE legacy_layout_id = VALUES(legacy_layout_id)
+    });
     return 1;
 }
 
@@ -426,14 +422,17 @@ sub _sanitize_config {
         $input = $raw;
     }
     else {
-        my $json = $raw || '{}';
+        my $json = $raw // '{}';
         utf8::encode($json) if utf8::is_utf8($json);
         $input = eval { decode_json($json) };
     }
-    die 'La configuración visual no es JSON válido.' unless ref $input eq 'HASH';
+    _reject('La configuración visual no es JSON válido.') unless ref $input eq 'HASH';
 
     my $blocks = $input->{blocks};
-    die 'La configuración debe contener una lista de bloques.' unless ref $blocks eq 'ARRAY';
+    _reject('Agregue al menos un elemento a la etiqueta.') unless ref $blocks eq 'ARRAY' && @$blocks;
+    _reject('Configuración alternativa inválida.') if exists $input->{alternate_blocks} && ref $input->{alternate_blocks} ne 'ARRAY';
+    _reject('Versión de diseño incompatible.') if exists $input->{version} && ($input->{version} // '') !~ /\A[12]\z/;
+    _reject('Modo de impresión inválido.') if exists $input->{print_mode} && ($input->{print_mode} // '') !~ /\A(single|paired)\z/;
     my $alternate_blocks = ref $input->{alternate_blocks} eq 'ARRAY'
         ? $input->{alternate_blocks}
         : [];
@@ -442,14 +441,7 @@ sub _sanitize_config {
     my $clean_blocks     = _sanitize_blocks( $blocks,           'principal' );
     my $clean_alternate  = _sanitize_blocks( $alternate_blocks, 'alternativa' );
     if ( $print_mode eq 'paired' && !@$clean_alternate ) {
-        $clean_alternate = [
-            map {
-                +{
-                    %$_,
-                    id => $_->{id} . '-alterno',
-                }
-            } @$clean_blocks
-        ];
+        _reject('Agregue al menos un elemento a la segunda etiqueta.');
     }
 
     return {
@@ -463,22 +455,30 @@ sub _sanitize_config {
 
 sub _sanitize_blocks {
     my ( $blocks, $label ) = @_;
-    die "La etiqueta $label supera el máximo de 100 bloques." if @$blocks > 100;
+    _reject("La etiqueta $label supera el máximo de 100 bloques.") if @$blocks > 100;
 
     my @clean_blocks;
     my %ids;
     my $position = 0;
     for my $block (@$blocks) {
-        next unless ref $block eq 'HASH';
+        _reject('Elemento de etiqueta inválido.') unless ref $block eq 'HASH';
+        _reject('Tipo de elemento inválido.') if exists $block->{type} && ($block->{type} // '') !~ /\A(text|barcode)\z/;
+        _reject('Contenido de elemento inválido.') if ref $block->{source} || length($block->{source} // '') > 2000;
         $position++;
+        _reject('Identificador de bloque inválido.') if ref $block->{id};
         my $id = _trimmed( $block->{id}, 80 ) || "bloque-$position";
         $id =~ s/[^A-Za-z0-9_-]/-/g;
-        $id .= "-$position" if $ids{$id}++;
+        my $base = substr( $id, 0, 75 );
+        my $counter = 1;
+        $id = $base . '-' . ++$counter while $ids{$id};
+        $ids{$id} = 1;
         my $type = _enum( $block->{type}, [qw(text barcode)], 'text' );
         my $x      = _bounded_number( $block->{x}, 0, 99, 5 );
         my $y      = _bounded_number( $block->{y}, 0, 99, 5 );
         my $width  = _bounded_number( $block->{width}, 1, 100 - $x, 90 );
         my $height = _bounded_number( $block->{height}, 1, 100 - $y, 20 );
+        my $source = _trimmed( $block->{source}, 2000 );
+        _reject('El contenido del elemento está vacío.') unless length $source;
         push @clean_blocks, {
             id            => $id,
             type          => $type,
@@ -486,7 +486,7 @@ sub _sanitize_blocks {
             y             => $y,
             width         => $width,
             height        => $height,
-            source        => _trimmed( $block->{source}, 2000 ) || ( $type eq 'barcode' ? '{{barcode}}' : '{{title}}' ),
+            source        => $source,
             font          => _enum( $block->{font}, [qw(TR TB TI TBI C CB CO CBO H HO HB HBO)], 'H' ),
             font_size     => _bounded_number( $block->{font_size}, 3, 72, 8 ),
             min_font_size => _bounded_number( $block->{min_font_size}, 2, 72, 5 ),
@@ -508,7 +508,8 @@ sub _enum {
 
 sub _bounded_number {
     my ( $value, $min, $max, $default ) = @_;
-    return $default unless defined $value && looks_like_number($value);
+    $value = $default unless defined $value;
+    _reject('Valor numérico inválido.') unless !ref($value) && looks_like_number($value) && isfinite($value);
     $value = 0 + $value;
     return $min if $value < $min;
     return $max if $value > $max;
@@ -517,8 +518,8 @@ sub _bounded_number {
 
 sub _positive_integer {
     my ( $value, $allow_zero ) = @_;
-    return 0 unless defined $value && $value =~ /^\d+$/;
-    return 0 if !$allow_zero && $value == 0;
+    _reject('Identificador o posición inválida.') unless defined $value && $value =~ /\A[0-9]{1,10}\z/
+        && $value <= 2147483647 && ($allow_zero || $value > 0);
     return int($value);
 }
 

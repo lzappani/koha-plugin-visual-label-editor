@@ -5,8 +5,17 @@
     "use strict";
 
     const bootstrapNode = document.getElementById("vle-bootstrap");
-    const boot = JSON.parse(bootstrapNode.value || "{}");
+    const boot = JSON.parse(bootstrapNode?.value || "{}");
     const $ = (id) => document.getElementById(id);
+    const form = $("vle-form");
+    if (!boot.version || !form || form.dataset.editorVersion !== boot.version || !$("paired-mode") || !$("save-design")) {
+        const alert = document.createElement("div");
+        alert.className = "alert alert-danger";
+        alert.textContent = "Koha cargó archivos de distintas versiones. Vuelva a abrir el editor o avise a TIC.";
+        (form || document.body).prepend(alert);
+        form?.addEventListener("submit", (event) => event.preventDefault());
+        return;
+    }
     const fonts = [
         ["H", "Helvetica"], ["HB", "Helvetica negrita"], ["HO", "Helvetica cursiva"], ["HBO", "Helvetica negrita cursiva"],
         ["TR", "Times Roman"], ["TB", "Times negrita"], ["TI", "Times cursiva"], ["TBI", "Times negrita cursiva"],
@@ -45,6 +54,8 @@
         selectedBlockId: null,
         sample: defaultSample(),
         dirty: false,
+        saving: false,
+        sampleRequest: 0,
         overflowing: new Set(),
         pointsPerPixel: 1,
         activeVariant: "primary",
@@ -115,8 +126,17 @@
         });
     }
 
-    function initializeSelects() {
+    function populateDesigns() {
         populateSelect($("design-select"), boot.designs, "design_id", (x) => `${x.name || "Sin nombre"} (#${x.design_id})`, "Crear un diseño visual nuevo");
+        for (const design of boot.designs.filter((row) => row.unreadable)) {
+            const option = Array.from($("design-select").options).find((item) => item.value === String(design.design_id));
+            option.disabled = true;
+            option.textContent += " — No se pudo leer";
+        }
+    }
+
+    function initializeSelects() {
+        populateDesigns();
         populateSelect($("template-select"), boot.templates, "template_id", (x) => `${x.template_code || "Plantilla"} — ${x.template_desc || ""}`);
         populateSelect($("profile-select"), boot.profiles, "profile_id", (x) => `${x.printer_name || "Impresora"} — ${x.paper_bin || ""}`, "Sin perfil");
         populateSelect($("batch-select"), boot.batches, "batch_id", (x) => `Lote #${x.batch_id}: ${x.description || "Sin descripción"} (${x._item_count || 0})`);
@@ -134,6 +154,9 @@
             return;
         }
         const design = boot.designs.find((item) => Number(item.design_id) === Number(designId));
+        if (design?.unreadable) return;
+        $("design-revision").value = design?.revision || "";
+        $("editor-feedback").hidden = true;
         state.designId = design ? Number(design.design_id) : 0;
         state.config = design?.config ? clone(design.config) : defaultConfig();
         state.activeVariant = "primary";
@@ -153,6 +176,9 @@
             $("template-select").value = String(boot.templates[0]?.template_id || "");
             const template = currentTemplate();
             $("profile-select").value = String(template?.profile_id || 0);
+        }
+        if (design && (!$("template-select").value || !$("profile-select").value)) {
+            feedback("Falta la plantilla o el perfil guardado. Seleccione uno disponible y vuelva a guardar.", true);
         }
         setDirty(false);
         renderAll();
@@ -242,8 +268,8 @@
         const maxWidth = 560;
         const maxHeight = 480;
         const scale = Math.min(maxWidth / physical.width, maxHeight / physical.height);
-        const canvasWidth = Math.max(180, physical.width * scale);
-        const canvasHeight = Math.max(110, physical.height * scale);
+        const canvasWidth = physical.width * scale;
+        const canvasHeight = physical.height * scale;
         $("label-canvas").style.width = `${canvasWidth}px`;
         $("label-canvas").style.height = `${canvasHeight}px`;
         state.pointsPerPixel = physical.width / canvasWidth;
@@ -306,7 +332,7 @@
             });
             canvas.append(node);
         });
-        canvas.onclick = () => selectBlock(null);
+        canvas.onclick = (event) => { if (event.target === canvas) selectBlock(null); };
         requestAnimationFrame(measureOverflow);
     }
 
@@ -329,7 +355,7 @@
                 const minPx = Math.max(3, item.min_font_size / state.pointsPerPixel);
                 let size = parseFloat(content.style.fontSize);
                 while (size > minPx && (content.scrollWidth > content.clientWidth + 1 || content.scrollHeight > content.clientHeight + 1)) {
-                    size -= 0.5;
+                    size = Math.max(minPx, size - 0.5);
                     content.style.fontSize = `${size}px`;
                 }
             }
@@ -338,7 +364,7 @@
                 content.style.webkitBoxOrient = "vertical";
                 content.style.webkitLineClamp = String(item.max_lines);
             }
-            if (initialOverflow) {
+            if (content.scrollWidth > content.clientWidth + 1 || content.scrollHeight > content.clientHeight + 1) {
                 node.classList.add("is-overflowing");
                 state.overflowing.add(item.id);
             }
@@ -378,13 +404,13 @@
     }
 
     function humanizeSource(source) {
-        return String(source || "")
+        return String(source ?? "")
             .replace(/\{\{marc:(\d{3})([0-9A-Za-z])\}\}/g, (_all, tag, code) => `MARC ${tag} $${code}`)
             .replace(/\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}/g, (_all, key) => contentFieldLabels[key] || "Dato de Koha");
     }
 
     function sourceDescriptor(source) {
-        const raw = String(source || "");
+        const raw = String(source ?? "");
         const matches = [...raw.matchAll(/\{\{marc:(\d{3})([0-9A-Za-z])\}\}|\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}/g)];
         if (matches.length !== 1) {
             return { kind: "fixed", text: humanizeSource(raw), prefix: "", suffix: "" };
@@ -422,10 +448,11 @@
         $("prop-fixed-row").hidden = descriptor.kind !== "fixed";
         $("prop-affix-details").hidden = descriptor.kind === "fixed";
         if (descriptor.prefix || descriptor.suffix) $("prop-affix-details").open = true;
-        $("prop-x").value = item.x;
-        $("prop-y").value = item.y;
-        $("prop-width").value = item.width;
-        $("prop-height").value = item.height;
+        const tenth = (value) => Math.round(value * 10) / 10;
+        $("prop-x").value = tenth(item.x);
+        $("prop-y").value = tenth(item.y);
+        $("prop-width").value = tenth(item.width);
+        $("prop-height").value = tenth(item.height);
         $("prop-font").value = item.font;
         $("prop-font-size").value = item.font_size;
         $("prop-min-font-size").value = item.min_font_size;
@@ -457,8 +484,8 @@
     }
 
     function resolveSource(source) {
-        return String(source || "")
-            .replace(/\{\{marc:(\d{3})([0-9A-Za-z])\}\}/g, (_all, tag, code) => state.sample.marc?.[`${tag}${code}`] || "")
+        return String(source ?? "")
+            .replace(/\{\{marc:(\d{3})([0-9A-Za-z])\}\}/g, (_all, tag, code) => state.sample.marc?.[`${tag}${code}`] ?? "")
             .replace(/\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}/g, (_all, key) => state.sample[key] ?? "");
     }
 
@@ -531,12 +558,18 @@
         if (!item) return;
         event.preventDefault();
         event.stopPropagation();
-        selectBlock(item.id);
+        if (state.saving || !event.isPrimary || event.button !== 0) return;
+        // La captura exige que el nodo siga conectado durante todo el gesto.
+        state.selectedBlockId = item.id;
+        for (const child of $("label-canvas").children) child.classList.toggle("is-selected", child === node);
+        renderProperties();
+        renderBlockList();
         const resizing = event.target.classList.contains("vle-resize-handle");
         const canvasRect = $("label-canvas").getBoundingClientRect();
         const start = { x: event.clientX, y: event.clientY, bx: item.x, by: item.y, bw: item.width, bh: item.height };
         node.setPointerCapture(event.pointerId);
         const move = (moveEvent) => {
+            if (moveEvent.pointerId !== event.pointerId) return;
             const dx = (moveEvent.clientX - start.x) / canvasRect.width * 100;
             const dy = (moveEvent.clientY - start.y) / canvasRect.height * 100;
             if (resizing) {
@@ -546,11 +579,14 @@
                 item.x = clamp(start.bx + dx, 0, 100 - item.width);
                 item.y = clamp(start.by + dy, 0, 100 - item.height);
             }
+            for (const key of ["x", "y", "width", "height"]) item[key] = Math.round(item[key] * 10) / 10;
             Object.assign(node.style, { left: `${item.x}%`, top: `${item.y}%`, width: `${item.width}%`, height: `${item.height}%` });
             setDirty(true);
             renderProperties();
         };
-        const end = () => {
+        const end = (finish) => {
+            if (finish.pointerId !== event.pointerId) return;
+            node.removeEventListener("lostpointercapture", end);
             node.removeEventListener("pointermove", move);
             node.removeEventListener("pointerup", end);
             node.removeEventListener("pointercancel", end);
@@ -559,9 +595,11 @@
         node.addEventListener("pointermove", move);
         node.addEventListener("pointerup", end);
         node.addEventListener("pointercancel", end);
+        node.addEventListener("lostpointercapture", end);
     }
 
     async function loadSample() {
+        const request = ++state.sampleRequest;
         const batchId = $("batch-select").value;
         if (!batchId) {
             state.sample = defaultSample();
@@ -572,13 +610,16 @@
         try {
             const response = await fetch(`${boot.run_url}?${params}`, { credentials: "same-origin", headers: { Accept: "application/json" } });
             const contentType = response.headers.get("content-type") || "";
+            if (response.status === 404) throw new Error("El lote ya no está disponible en esta biblioteca");
             if (!contentType.includes("application/json")) {
                 throw new Error("La sesión de Koha venció o la respuesta del servidor no es válida");
             }
             const payload = await response.json();
             if (!response.ok || payload.error) throw new Error(payload.error || "No se pudo cargar la muestra");
+            if (request !== state.sampleRequest) return;
             state.sample = payload;
         } catch (error) {
+            if (request !== state.sampleRequest) return;
             state.sample = defaultSample();
             window.alert(`${error.message}. Se usará información de ejemplo.`);
         }
@@ -587,7 +628,7 @@
 
     function setDirty(value) {
         state.dirty = value;
-        $("save-state").textContent = value ? "Cambios sin guardar" : "Guardado";
+        $("save-state").textContent = value ? "Cambios sin guardar" : (state.designId ? "Guardado" : "Diseño nuevo");
         $("save-state").classList.toggle("is-dirty", value);
     }
 
@@ -646,15 +687,7 @@
         bindProperty("prop-max-lines", "max_lines", Number);
         $("prop-show-value").addEventListener("change", (event) => updateSelected("show_value", event.target.checked));
 
-        $("vle-form").addEventListener("submit", () => {
-            normalizeConfig();
-            $("config-json-input").value = JSON.stringify(state.config);
-            $("design-id-input").value = String(state.designId || 0);
-            // El envío navega a la respuesta POST. Si el estado siguiera
-            // marcado como modificado, el propio beforeunload impediría
-            // guardar el diseño en algunos navegadores.
-            setDirty(false);
-        });
+        form.addEventListener("submit", saveDesign);
         $("download-pdf").onclick = () => {
             if (!state.designId || !boot.designs.some((item) => Number(item.design_id) === state.designId)) {
                 window.alert("Guarde primero el diseño visual para exportar el lote completo.");
@@ -665,6 +698,7 @@
                 return;
             }
             const batchId = $("batch-select").value;
+            if (!$("start-label").reportValidity()) return;
             if (!batchId) { window.alert("Seleccione un lote con ejemplares."); return; }
             const params = new URLSearchParams({
                 class: boot.plugin_class,
@@ -672,11 +706,13 @@
                 action: "pdf",
                 design_id: String(state.designId),
                 batch_id: batchId,
+                revision: $("design-revision").value,
                 start_label: $("start-label").value || "1",
             });
             window.open(`${boot.run_url}?${params}`, "_blank", "noopener");
         };
         document.addEventListener("keydown", (event) => {
+            if (state.saving) return;
             if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
             if ((event.key === "Delete" || event.key === "Backspace") && currentBlock()) {
                 event.preventDefault();
@@ -690,6 +726,8 @@
             if (event.key === "ArrowRight") item.x = clamp(item.x + step, 0, 100 - item.width);
             if (event.key === "ArrowUp") item.y = clamp(item.y - step, 0, 100 - item.height);
             if (event.key === "ArrowDown") item.y = clamp(item.y + step, 0, 100 - item.height);
+            item.x = Math.round(item.x * 10) / 10;
+            item.y = Math.round(item.y * 10) / 10;
             setDirty(true);
             renderAll();
         });
@@ -698,6 +736,56 @@
             event.preventDefault();
             event.returnValue = "";
         });
+    }
+
+    function feedback(message, failed = false) {
+        const box = $("editor-feedback");
+        box.textContent = message;
+        box.className = failed ? "alert alert-warning" : "alert alert-success";
+        box.hidden = false;
+    }
+
+    // Mantener el documento abierto preserva el lote, la posición y el
+    // borrador. Recargar la página no vuelve a enviar el POST.
+    async function saveDesign(event) {
+        event.preventDefault();
+        if (state.saving) return;
+        if (!state.config.blocks.length || (state.config.print_mode === "paired" && !state.config.alternate_blocks.length)) {
+            feedback("Cada etiqueta debe tener al menos un elemento.", true);
+            return;
+        }
+        const data = new FormData(form);
+        data.set("config_json", JSON.stringify(state.config));
+        state.saving = true;
+        form.inert = true;
+        $("save-state").textContent = "Guardando…";
+        try {
+            // El control oculto name="action" oculta la propiedad form.action.
+            const response = await fetch(form.getAttribute("action"), {
+                method: "POST", body: new URLSearchParams(data), credentials: "same-origin",
+                headers: { Accept: "application/json" },
+            });
+            if (response.status === 403) throw new Error("Revise sus permisos o vuelva a iniciar sesión antes de guardar.");
+            if (!response.headers.get("content-type")?.includes("application/json")) {
+                throw new Error("No se confirmó el guardado. Revise la sesión de Koha en otra pestaña.");
+            }
+            const result = await response.json();
+            if (!response.ok || !result.design?.revision) throw new Error(result.error || "No se confirmó el guardado.");
+            const saved = result.design;
+            boot.designs = boot.designs.filter((row) => Number(row.design_id) !== Number(saved.design_id));
+            boot.designs.push(saved);
+            populateDesigns();
+            const variant = state.activeVariant;
+            loadDesign(saved.design_id, true);
+            switchVariant(variant);
+            feedback("Diseño guardado.");
+        } catch (error) {
+            setDirty(true);
+            feedback(error.message, true);
+        } finally {
+            form.inert = false;
+            state.saving = false;
+        }
     }
 
     function switchVariant(variant) {
@@ -709,8 +797,12 @@
 
     initializeSelects();
     bindEvents();
-    const initial = Number(boot.selected_design_id || boot.designs[0]?.design_id || 0);
+    const initial = Number(boot.designs.find((item) => !item.unreadable)?.design_id || 0);
     loadDesign(initial, true);
+    $("save-design").disabled = false;
+    if (boot.designs.some((item) => item.unreadable)) {
+        feedback("Hay diseños que no se pudieron leer. Se bloquearon para evitar sobrescribirlos.", true);
+    }
     if (boot.batches.length) {
         $("batch-select").value = String(boot.batches[0].batch_id);
         loadSample();

@@ -3,6 +3,24 @@
 Este archivo registra los cambios visibles para quienes instalan o administran
 el plugin.
 
+## 0.5.1 — 2026-12-10
+
+- Plantilla de interfaz identificada por versión dentro del KPZ para impedir
+  que `template_cache_dir` reutilice el HTML compilado de una versión anterior.
+- Se conservan la identidad de `VisualLabelStudio` de la versión 0.4.0 y los
+  diseños guardados. Se recuperan diseños antiguos aunque falte su formato nativo.
+- El guardado conserva el lote y la posición inicial. Detecta cambios simultáneos,
+  evita envíos duplicados y protege diseños con datos ilegibles.
+- Los permisos y la biblioteca activa se comprueban también al abrir una muestra
+  o exportar un lote mediante un enlace directo.
+- Se corrigen el arrastre y el cambio de tamaño. Al cambiar rápidamente de lote,
+  una respuesta atrasada ya no reemplaza la muestra actual.
+- La exportación comprueba los códigos de barras, recorta el contenido de cada
+  bloque y calcula los saltos de página incluso con diez columnas. Un error
+  cancela el PDF antes de empezar la descarga.
+- La compilación incluye solo archivos versionados y verifica que la plantilla
+  del paquete coincida con el código fuente.
+
 ## 0.5.0 — 2026-12-05
 
 - Conservación de la identidad técnica `VisualLabelStudio` introducida en

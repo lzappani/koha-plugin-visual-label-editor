@@ -45,26 +45,14 @@
                         </a>
                     </div>
 
-                    [% IF message %]
-                        <div class="alert alert-info" role="status">
-                            <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
-                            [% message | html %]
-                        </div>
-                    [% END %]
-                    [% IF error %]
-                        <div class="alert alert-warning" role="alert">
-                            <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
-                            [% error | html %]
-                        </div>
-                    [% END %]
-
-                    <form id="vle-form" method="post" action="/cgi-bin/koha/plugins/run.pl" autocomplete="off">
+                    <div id="editor-feedback" role="status" aria-live="polite" hidden></div>
+                    <form id="vle-form" data-editor-version="0.5.1" method="post" action="/cgi-bin/koha/plugins/run.pl" autocomplete="off">
                         <input type="hidden" name="class" value="[% CLASS | html %]">
                         <input type="hidden" name="method" value="tool">
                         <input type="hidden" name="action" value="save">
                         <input type="hidden" name="csrf_token" value="[% csrf_token | html %]">
                         <input type="hidden" id="design-id-input" name="design_id" value="0">
-                        <input type="hidden" id="config-json-input" name="config_json" value="">
+                        <input type="hidden" id="design-revision" name="revision" value="">
 
                         <fieldset class="vle-setup">
                             <legend>Diseño y datos de prueba</legend>
@@ -97,12 +85,12 @@
                                     </select>
                                 </div>
                                 <div class="col-lg-5 col-md-8 vle-field">
-                                    <label for="batch-select">Lote usado en la vista previa</label>
-                                    <select id="batch-select"></select>
+                                    <label for="batch-select">Lote para previsualizar y exportar</label>
+                                    <select id="batch-select" name="batch_id"></select>
                                 </div>
                                 <div class="col-lg-2 col-md-4 vle-field">
                                     <label for="start-label">Comenzar en etiqueta</label>
-                                    <input id="start-label" type="number" min="1" step="1" value="1">
+                                    <input id="start-label" name="start_label" required type="number" min="1" step="1" value="1">
                                 </div>
                                 <div class="col-lg-2 vle-field vle-guide-field">
                                     <label class="vle-check" for="show-guides">
@@ -152,11 +140,11 @@
                                 </ul>
                             </div>
                             <div class="vle-toolbar-end">
-                                <span id="save-state" class="vle-save-state" aria-live="polite">Sin cambios</span>
+                                <span id="save-state" class="vle-save-state" aria-live="polite">Iniciando editor…</span>
                                 <button type="button" id="download-pdf" class="btn btn-default">
                                     <i class="fa-solid fa-download" aria-hidden="true"></i> Exportar lote completo (PDF)
                                 </button>
-                                <button type="submit" class="btn btn-primary">
+                                <button type="submit" id="save-design" class="btn btn-primary" disabled>
                                     <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Guardar diseño
                                 </button>
                             </div>

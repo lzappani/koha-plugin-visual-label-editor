@@ -215,6 +215,7 @@
 }
 
 #labels_visual-editor .vle-canvas-block {
+    touch-action: none;
     position: absolute;
     overflow: hidden;
     border: 1px dashed transparent;

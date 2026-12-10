@@ -13,7 +13,10 @@ use C4::Labels;
 use GD::Barcode::Code39;
 use Koha::Biblios;
 use List::Util qw(max min);
-use PDF::Reuse::Barcode ();
+use GD::Barcode::EAN13;
+use GD::Barcode::COOP2of5;
+use GD::Barcode::Industrial2of5;
+use PDF::Reuse ();
 
 use Koha::Plugin::Ar::Bibliotech::VisualLabelStudio::Text qw(normalize_text);
 
@@ -23,7 +26,7 @@ sub new {
 }
 
 sub item_data {
-    my ( $self, $item_number ) = @_;
+    my ( $self, $item_number, $skip_marc ) = @_;
     my $row = C4::Context->dbh->selectrow_hashref(
         q{
             SELECT
@@ -44,8 +47,22 @@ sub item_data {
     );
     die "No existe el ejemplar $item_number." unless $row;
 
+    my $key = $row->{biblionumber};
+    unless ($skip_marc) {
+        $row->{marc} = $self->_marc_fields($key);
+    }
+    for my $field ( keys %$row ) {
+        $row->{$field} = defined $row->{$field} ? normalize_text( $row->{$field} ) : '';
+    }
+    return $row;
+}
+
+sub _marc_fields {
+    my ( $self, $key ) = @_;
+    return $self->{marc}{$key} if $self->{marc}{$key};
+    $self->{marc} = {} if keys %{ $self->{marc} } >= 64;
     my %marc;
-    my $biblio = Koha::Biblios->find( $row->{biblionumber} );
+    my $biblio = Koha::Biblios->find($key);
     if ($biblio) {
         my $record = $biblio->metadata->record;
         for my $field ( $record->fields ) {
@@ -57,136 +74,113 @@ sub item_data {
             }
         }
     }
-    $row->{marc} = { map { $_ => join( ' ', @{ $marc{$_} } ) } keys %marc };
-    for my $key ( keys %$row ) {
-        $row->{$key} = defined $row->{$key} ? normalize_text( $row->{$key} ) : '';
-    }
-    return $row;
+    return $self->{marc}{$key} = { map { $_ => join( ' ', @{ $marc{$_} } ) } keys %marc };
 }
 
 sub render_pdf {
     my ( $self, %args ) = @_;
     my $cgi = $args{cgi};
 
-    my $template = C4::Labels::Template->retrieve(
+    my $template = eval { C4::Labels::Template->retrieve(
         template_id => $args{template_id},
         convert     => 1,
-    );
-    die 'La plantilla nativa seleccionada no existe.' unless ref $template;
+    ) };
+    _fail('La plantilla nativa seleccionada no existe.')
+        unless ref $template && $template->get_attr('template_id') == $args{template_id};
 
     if ( $args{profile_id} ) {
-        my $profile = C4::Labels::Profile->retrieve(
+        my $profile = eval { C4::Labels::Profile->retrieve(
             profile_id => $args{profile_id},
             convert    => 1,
+        ) };
+        _fail('El perfil seleccionado no existe.') unless ref $profile && $profile->get_attr('profile_id') == $args{profile_id};
+        $template->set_attr(
+            top_margin  => $template->get_attr('top_margin') + $profile->get_attr('offset_vert'),
+            left_margin => $template->get_attr('left_margin') + $profile->get_attr('offset_horz'),
+            label_height => $template->get_attr('label_height') + $profile->get_attr('creep_vert'),
+            label_width  => $template->get_attr('label_width') + $profile->get_attr('creep_horz'),
         );
-        if ( ref $profile ) {
-            $template->set_attr(
-                top_margin  => $template->get_attr('top_margin') + $profile->get_attr('offset_vert'),
-                left_margin => $template->get_attr('left_margin') + $profile->get_attr('offset_horz'),
-                label_height => $template->get_attr('label_height') + $profile->get_attr('creep_vert'),
-                label_width  => $template->get_attr('label_width') + $profile->get_attr('creep_horz'),
-            );
-        }
     }
 
-    my $batch = C4::Labels::Batch->retrieve( batch_id => $args{batch_id} );
-    die 'El lote nativo seleccionado no existe.' unless ref $batch;
-    my $items = $batch->get_attr('items');
-    die 'El lote no contiene ejemplares.' unless ref $items eq 'ARRAY' && @$items;
-
-    my ( @records, @unreadable_items );
-    for my $item (@$items) {
-        my $data = eval { $self->item_data( $item->{item_number} ) };
-        if ($data) {
-            push @records, $data;
-        }
-        else {
-            push @unreadable_items, $item->{item_number};
-        }
+    my $items = $args{items};
+    _fail('El lote no contiene ejemplares.') unless ref $items eq 'ARRAY' && @$items;
+    for my $attr (qw(cols rows label_width label_height page_width page_height)) {
+        _fail('Revise las dimensiones y la grilla de la plantilla.') unless $template->get_attr($attr) > 0;
     }
-    die 'No se generó el PDF porque no pudieron leerse los ejemplares: '
-        . join( ', ', @unreadable_items )
-        if @unreadable_items;
-    die 'Ningún ejemplar del lote pudo leerse.' unless @records;
+    my $capacity = $template->get_attr('cols') * $template->get_attr('rows');
+    _fail('La posición inicial no pertenece a la hoja.')
+        unless $args{start_label} >= 1 && $args{start_label} <= $capacity;
 
-    my @label_jobs;
-    for my $data (@records) {
-        push @label_jobs, { data => $data, blocks => $args{config}{blocks} };
-        if ( ( $args{config}{print_mode} || 'single' ) eq 'paired' ) {
-            push @label_jobs, {
-                data   => $data,
-                blocks => $args{config}{alternate_blocks} || [],
-            };
-        }
-    }
-
-    my $cols = $template->get_attr('cols');
-    my $rows = $template->get_attr('rows');
-    die 'La plantilla tiene una cantidad inválida de filas o columnas.' unless $cols > 0 && $rows > 0;
-    my $capacity = $cols * $rows;
-    die 'La posición inicial no pertenece a la hoja.' if $args{start_label} > $capacity;
-
+    my @variants = ( $args{config}{blocks} );
+    push @variants, $args{config}{alternate_blocks} if ($args{config}{print_mode} // '') eq 'paired';
+    my $needs_marc = grep { $_->{source} =~ /\{\{marc:/ } map { @$_ } @variants;
     my $filename = sprintf 'etiquetas-visuales-lote-%d-%d-etiquetas.pdf',
-        $args{batch_id}, scalar @label_jobs;
-    my $pdf_data = q{};
-    {
-        # Construir el documento antes de enviar las cabeceras. Si un ejemplar
-        # o código de barras es inválido, Koha podrá mostrar el error en lugar
-        # de entregar al navegador un archivo PDF parcial o corrupto.
-        local *STDOUT;
-        open STDOUT, '>:raw', \$pdf_data
-            or die "No se pudo preparar la salida PDF: $!";
+        $args{batch_id}, scalar(@$items) * scalar(@variants);
 
-        my $pdf = C4::Creators::PDF->new( InitVars => 0 );
+    # Koha deja el archivo temporal al abortar antes de End. Cerrar el
+    # documento y liberar ese archivo también en el camino de error.
+    my $pdf = C4::Creators::PDF->new( InitVars => 0 );
+    my $index = 0;
+    my $ok = eval {
         $pdf->Compress(1);
-        $pdf->Mbox( 0, 0, $template->get_attr('page_width'), $template->get_attr('page_height') );
-
-        my ( $row, $col, $llx, $lly ) = $template->get_label_position( $args{start_label} );
-        for my $index ( 0 .. $#label_jobs ) {
-            my $job  = $label_jobs[$index];
-            my $data = $job->{data};
-            if ( $args{config}{show_guides} ) {
-                $pdf->Add( _guide_box( $llx, $lly, $template->get_attr('label_width'), $template->get_attr('label_height') ) );
+        for my $item (@$items) {
+            my $id = $item->{item_number};
+            my $data = eval { $self->item_data( $id, !$needs_marc ) };
+            if (!$data) {
+                warn "VisualLabelStudio: $@" if $@;
+                _fail("No se pudo leer el ejemplar $id.");
             }
-            for my $block ( @{ $job->{blocks} } ) {
-                $self->_draw_block(
-                    pdf          => $pdf,
-                    block        => $block,
-                    data         => $data,
-                    label_llx    => $llx,
-                    label_lly    => $lly,
-                    label_width  => $template->get_attr('label_width'),
-                    label_height => $template->get_attr('label_height'),
-                    barcode_type => $args{barcode_type} || 'CODE39',
-                );
+            for my $blocks (@variants) {
+                # Posición física, incluso con diez columnas o una hoja empezada.
+                my $position = ( $args{start_label} - 1 + $index ) % $capacity + 1;
+                if ( !$index || $position == 1 ) {
+                    $pdf->Page if $index;
+                    $pdf->Mbox( 0, 0, $template->get_attr('page_width'), $template->get_attr('page_height') );
+                }
+                my ( undef, undef, $x, $y ) = $template->get_label_position($position);
+                my ( $w, $h ) = map { $template->get_attr($_) } qw(label_width label_height);
+                $pdf->Add( _guide_box( $x, $y, $w, $h ) ) if $args{config}{show_guides};
+                for my $block (@$blocks) {
+                    $self->_draw_block(
+                        pdf => $pdf, block => $block, data => $data,
+                        label_llx => $x, label_lly => $y, label_width => $w, label_height => $h,
+                        barcode_type => $args{barcode_type} || 'CODE39',
+                    );
+                }
+                $index++;
             }
-
-            next if $index == $#label_jobs;
-            my ( $next_x, $next_y, $new_page ) = $template->get_next_label_pos;
-            if ($new_page) {
-                $pdf->Page;
-                $pdf->Mbox( 0, 0, $template->get_attr('page_width'), $template->get_attr('page_height') );
-            }
-            ( $llx, $lly ) = ( $next_x, $next_y );
         }
-        $pdf->End;
-        close STDOUT or die "No se pudo finalizar la salida PDF: $!";
-    }
+        PDF::Reuse::prEnd();
+        1;
+    };
+    my $error = $@;
+    eval { PDF::Reuse::prEnd() } unless $ok;
+    my $path = $pdf->{filename};
+    my $fh;
+    my $ready = $ok && -s $path && open( $fh, '<:raw', $path );
+    unlink $path or warn "VisualLabelStudio: no se pudo liberar el PDF temporal: $!" if -e $path;
+    die $error unless $ok;
+    _fail('No se pudo abrir el PDF generado.') unless $ready;
 
-    print $cgi->header(
-        -type       => 'application/pdf',
-        -encoding   => 'utf-8',
-        -attachment => $filename,
-    );
-    print $pdf_data;
+    # Debian mantiene abierto el descriptor después de unlink. Entregar
+    # por partes solo cuando se haya terminado de generar el lote completo.
+    print $cgi->header( -type => 'application/pdf', -attachment => $filename, -cache_control => 'no-store' );
+    while ( read( $fh, my $chunk, 65536 ) ) {
+        print $chunk;
+    }
+    close $fh;
     return;
+}
+
+sub _fail {
+    die { message => $_[0], status => '422 Unprocessable Entity' };
 }
 
 sub _draw_block {
     my ( $self, %args ) = @_;
     my $block = $args{block};
     my $value = _resolve_source( $block->{source}, $args{data} );
-    return unless length $value;
+    return unless length($value) || $block->{type} eq 'barcode';
 
     my $x = $args{label_llx} + ( $block->{x} / 100 * $args{label_width} );
     my $w = $block->{width} / 100 * $args{label_width};
@@ -194,28 +188,34 @@ sub _draw_block {
     my $top = $args{label_lly} + $args{label_height} - ( $block->{y} / 100 * $args{label_height} );
     my $bottom = $top - $h;
 
+    $args{pdf}->Add( sprintf "q\n%.5f %.5f %.5f %.5f re W n\n", $x, $bottom, $w, $h );
     if ( $block->{type} eq 'barcode' ) {
         my $text_space = $block->{show_value} ? min( 10, $h * 0.25 ) : 0;
         _draw_barcode(
+            pdf => $args{pdf}, item => $args{data}{itemnumber},
             value   => $value,
             type    => $args{barcode_type},
             x       => $x,
             y       => $bottom + $text_space,
             width   => $w,
-            height  => max( 1, $h - $text_space ),
+            height  => $h - $text_space,
         );
         if ( $block->{show_value} ) {
+            my $size = min( $block->{font_size}, $text_space / 1.25 );
+            my $width = _text_width( $args{pdf}, $value, $block->{font}, $size );
+            $size *= $w / $width if $width > $w;
             _draw_single_line(
                 pdf   => $args{pdf},
                 text  => $value,
                 x     => $x,
-                y     => $bottom,
+                y     => $bottom + $size * 0.2,
                 width => $w,
                 font  => $block->{font},
-                size  => min( $block->{font_size}, $text_space || $block->{font_size} ),
+                size  => $size,
                 align => $block->{align},
             );
         }
+        $args{pdf}->Add("Q\n");
         return;
     }
 
@@ -233,83 +233,49 @@ sub _draw_block {
         overflow => $block->{overflow},
         max_lines => $block->{max_lines},
     );
+    $args{pdf}->Add("Q\n");
 }
 
 sub _draw_barcode {
     my (%args) = @_;
-    my $value = $args{value};
-    my $type  = $args{type};
-
-    # PDF::Reuse::Barcode dibuja los códigos con una altura base de 38 puntos.
-    # ySize es un factor de escala, no una altura absoluta; convertir aquí evita
-    # que las barras invadan las filas vecinas de la hoja.
-    my $y_scale = $args{height} / 38;
-
-    my $generated = eval {
-        if ( $type =~ /^CODE39/ ) {
-            my $encoded = $value;
-            if ( $type eq 'CODE39MOD' ) {
-                $encoded = CheckDigits('code_39')->complete($encoded);
+    my ( $value, $type ) = @args{qw(value type)};
+    my $pattern = eval {
+        die 'vacío' unless length $value;
+        my $barcode;
+        if ( $type eq 'EAN13' ) {
+            die 'EAN-13' unless $value =~ /\A[0-9]{13}\z/
+                && substr( $value, 12 ) eq GD::Barcode::EAN13::calcEAN13CD( substr( $value, 0, 12 ) );
+            $barcode = GD::Barcode::EAN13->new($value);
+        }
+        elsif ( $type =~ /\ACODE39(?:MOD|MOD10)?\z/ ) {
+            die 'Code 39' unless $value =~ m{\A[0-9A-Z .\-\$/+%]+\z};
+            if ($type eq 'CODE39MOD10') {
+                die 'módulo 10' unless $value =~ /\A[0-9]+\z/;
+                $value = CheckDigits('siret')->complete($value);
             }
-            elsif ( $type eq 'CODE39MOD10' ) {
-                $encoded = CheckDigits('siret')->complete($encoded);
-            }
-
-            my $barcode = GD::Barcode::Code39->new("*$encoded*")
-                or die $GD::Barcode::Code39::errStr;
-            my $natural_width = ( length( $barcode->barcode ) * 0.9 ) + 20;
-            PDF::Reuse::Barcode::Code39(
-                x             => $args{x},
-                y             => $args{y},
-                value         => "*$encoded*",
-                xSize         => $args{width} / $natural_width,
-                ySize         => $y_scale,
-                hide_asterisk => 1,
-                text          => '',
-                mode          => 'graphic',
-            );
+            $value = CheckDigits('code_39')->complete($value) if $type eq 'CODE39MOD';
+            die 'dígito de control' unless defined $value && length $value;
+            $barcode = GD::Barcode::Code39->new("*$value*");
         }
         elsif ( $type eq 'COOP2OF5' || $type eq 'INDUSTRIAL2OF5' ) {
-            my $bar_length = $type eq 'COOP2OF5' ? 9.43333333333333 : 13.1333333333333;
-            my $natural_width = ( $bar_length * length($value) ) + 20;
-            my %options = (
-                x      => $args{x},
-                y      => $args{y},
-                value  => $value,
-                xSize  => ( $args{width} / $natural_width ) * 0.9,
-                ySize  => $y_scale,
-                text   => '',
-                mode   => 'graphic',
-            );
-            if ( $type eq 'COOP2OF5' ) {
-                PDF::Reuse::Barcode::COOP2of5(%options);
-            }
-            else {
-                PDF::Reuse::Barcode::Industrial2of5(%options);
-            }
+            die '2 de 5' unless $value =~ /\A[0-9]+\z/;
+            $barcode = $type eq 'COOP2OF5' ? GD::Barcode::COOP2of5->new($value)
+                : GD::Barcode::Industrial2of5->new($value);
         }
-        elsif ( $type eq 'EAN13' ) {
-            my $encoded = sprintf '%013d', $value;
-            PDF::Reuse::Barcode::EAN13(
-                x      => $args{x},
-                y      => $args{y},
-                value  => $encoded,
-                xSize  => ( $args{width} / 72 ) * 0.9,
-                ySize  => $y_scale,
-                text   => '',
-                mode   => 'graphic',
-            );
-        }
-        else {
-            die "Tipo de código de barras no compatible: $type";
-        }
-        1;
+        $barcode->barcode;
     };
-    return if $generated;
+    _fail("Ejemplar $args{item}: código $type vacío o inválido.")
+        unless defined $pattern && $pattern =~ /\A[01G]+\z/;
 
-    my $error = $@ || 'error desconocido';
-    $error =~ s/\s+$//;
-    die "No se pudo generar el código de barras '$value': $error";
+    # GD expresa las barras de guarda con G. Escalar el patrón completo
+    # con zonas libres a ambos lados, sin recortar la última barra.
+    my $module = $args{width} / ( length($pattern) + 24 );
+    my $ops = "0 g\n";
+    while ( $pattern =~ /[1G]+/g ) {
+        $ops .= sprintf "%.5f %.5f %.5f %.5f re\n",
+            $args{x} + ( 12 + $-[0] ) * $module, $args{y}, ($+[0] - $-[0]) * $module, $args{height};
+    }
+    $args{pdf}->Add( $ops . "f\n" );
 }
 
 sub _draw_text_box {
@@ -319,13 +285,18 @@ sub _draw_text_box {
 
     while (1) {
         $capacity = int( $args{height} / ( $size * 1.2 ) );
-        $capacity = 1 if $capacity < 1;
+        if (!$capacity) {
+            _fail('El bloque es demasiado bajo para el texto. Aumente su altura o reduzca el tamaño de letra.')
+                if $args{overflow} ne 'shrink' || $size <= $args{min_size};
+            $size = max( $args{min_size}, min( $args{height} / 1.2, $size - 0.5 ) );
+            next;
+        }
         $capacity = min( $capacity, $args{max_lines} ) if $args{max_lines};
         $lines = _wrap_text( $args{text}, $args{pdf}, $args{font}, $size, $args{width} );
         $overflow = @$lines > $capacity
             || grep { _text_width( $args{pdf}, $_, $args{font}, $size ) > $args{width} } @$lines;
         last if !$overflow || $args{overflow} ne 'shrink' || $size <= $args{min_size};
-        $size -= 0.5;
+        $size = max( $args{min_size}, $size - 0.5 );
     }
 
     if ( $args{overflow} eq 'clip' || $args{overflow} eq 'ellipsis' ) {
@@ -393,9 +364,18 @@ sub _wrap_text {
 sub _truncate_to_width {
     my ( $text, $suffix, $pdf, $font, $size, $width ) = @_;
     $text //= '';
-    while ( length($text) && _text_width( $pdf, "$text$suffix", $font, $size ) > $width ) {
-        chop $text;
+    return '' if _text_width( $pdf, $suffix, $font, $size ) > $width;
+    my ( $lo, $hi ) = ( 0, length($text) );
+    while ( $lo < $hi ) {
+        my $mid = int( ( $lo + $hi + 1 ) / 2 );
+        if ( _text_width( $pdf, substr( $text, 0, $mid ) . $suffix, $font, $size ) <= $width ) {
+            $lo = $mid;
+        }
+        else {
+            $hi = $mid - 1;
+        }
     }
+    $text = substr( $text, 0, $lo );
     $text =~ s/\s+$//;
     return "$text$suffix";
 }

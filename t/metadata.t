@@ -36,8 +36,14 @@ like(
 );
 like( $source, qr/Copyright \(C\) 2026 Leandro Zappani/, 'el titular de copyright está declarado' );
 like( $source, qr/SPDX-License-Identifier: GPL-3\.0-only/, 'el identificador SPDX está declarado' );
+like(
+    $source,
+    qr/templates\/editor-\$suffix\.tt/,
+    'cada versión usa una plantilla con nombre propio para evitar caché obsoleta'
+);
 
-my $template_file = "$root/Koha/Plugin/Ar/Bibliotech/VisualLabelStudio/templates/editor.tt";
+(my $suffix = $version) =~ tr/./-/;
+my $template_file = "$root/Koha/Plugin/Ar/Bibliotech/VisualLabelStudio/templates/editor-$suffix.tt";
 open my $template_fh, '<:encoding(UTF-8)', $template_file
     or die "No se pudo abrir $template_file: $!";
 my $template_source = do { local $/; <$template_fh> };
@@ -47,4 +53,8 @@ unlike( $template_source, qr{PLUGIN_PATH.*static/}, 'la interfaz no depende del 
 like( $template_source, qr/editor_css\s*\|\s*\$raw/, 'el CSS se integra en la respuesta del plugin' );
 like( $template_source, qr/editor_js\s*\|\s*\$raw/, 'el JavaScript se integra en la respuesta del plugin' );
 
+like( $template_source, qr/data-editor-version="\Q$version\E"/, 'la plantilla corresponde al módulo' );
+for my $id (qw(paired-mode variant-switch batch-output-summary save-design design-revision)) {
+    like( $template_source, qr/id="\Q$id\E"/, "control requerido: $id" );
+}
 done_testing;
