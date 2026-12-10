@@ -10,6 +10,12 @@ use Algorithm::CheckDigits qw(CheckDigits);
 use C4::Context;
 use C4::Creators::PDF;
 use C4::Labels;
+use C4::ClassSplitRoutine::Generic ();
+use C4::ClassSplitRoutine::Dewey ();
+use C4::ClassSplitRoutine::LCC ();
+use C4::ClassSplitRoutine::RegEx ();
+use Koha::ClassSources;
+use Koha::ClassSplitRules;
 use GD::Barcode::Code39;
 use Koha::Biblios;
 use List::Util qw(max min);
@@ -26,11 +32,11 @@ sub new {
 }
 
 sub item_data {
-    my ( $self, $item_number, $skip_marc ) = @_;
+    my ( $self, $item_number, $skip_marc, $split_modes ) = @_;
     my $row = C4::Context->dbh->selectrow_hashref(
         q{
             SELECT
-                i.itemnumber, i.barcode, i.itemcallnumber, i.homebranch,
+                i.itemnumber, i.barcode, i.itemcallnumber, i.cn_source, i.homebranch,
                 i.holdingbranch, i.itype, i.location, i.ccode,
                 b.biblionumber, b.title, b.author,
                 bi.isbn, bi.issn, bi.publishercode, bi.publicationyear,
@@ -54,7 +60,69 @@ sub item_data {
     for my $field ( keys %$row ) {
         $row->{$field} = defined $row->{$field} ? normalize_text( $row->{$field} ) : '';
     }
+    my $source = delete $row->{cn_source};
+    # Sin filtro de modos se preparan todas las opciones de la vista previa.
+    if ( !$split_modes || keys %$split_modes ) {
+        $row->{callnumber_forms} = $self->_callnumber_forms(
+            $row->{itemcallnumber}, $source, !$split_modes || $split_modes->{koha}
+        );
+    }
     return $row;
+}
+
+# La caché pertenece al renderer de esta petición. Cada fuente se consulta
+# una vez por lote, sin conservar reglas antiguas entre procesos de impresión.
+sub _split_rule {
+    my ( $self, $code ) = @_;
+    return unless length $code;
+    return $self->{rules}{$code} if exists $self->{rules}{$code};
+    my $source = Koha::ClassSources->find($code);
+    return $self->{rules}{$code} = $source && $source->class_split_rule
+        ? Koha::ClassSplitRules->find( $source->class_split_rule ) : undef;
+}
+
+sub _koha_lines {
+    my ( $value, $rule ) = @_;
+    my $routine = $rule->split_routine;
+    # Invocar Generic de forma explícita. El creador nativo de 24.11.21
+    # solo la invoca como alternativa cuando otra rutina no devuelve líneas.
+    return C4::ClassSplitRoutine::Generic::split_callnumber($value) if $routine eq 'Generic';
+    return C4::ClassSplitRoutine::Dewey::split_callnumber($value) if $routine eq 'Dewey';
+    return C4::ClassSplitRoutine::LCC::split_callnumber($value) if $routine eq 'LCC' || $routine eq 'nlm';
+    if ( $routine eq 'RegEx' ) {
+        # Versiones antiguas de Koha evaluaban sustituciones como código.
+        # Solo admitir el intérprete seguro y las reglas del administrador.
+        die 'Rutina RegEx sin soporte seguro' unless C4::ClassSplitRoutine::RegEx->can('_apply_substitution');
+        return C4::ClassSplitRoutine::RegEx::split_callnumber( $value, $rule->regexs );
+    }
+    die 'Rutina de división desconocida';
+}
+
+# La muestra y el lote se preparan aquí, con la misma interpretación de
+# espacios y de las reglas de Koha. La signatura catalogada queda intacta.
+sub _callnumber_forms {
+    my ( $self, $number, $source, $use_koha ) = @_;
+    my $value = $number // '';
+    $value =~ s/^\s+|\s+$//g;
+    my $forms = {
+        spaces => join( "\n", split /\s+/, $value ),
+        first  => join( "\n", split /\s+/, $value, 2 ),
+    };
+    return $forms unless $use_koha;
+    $source ||= C4::Context->preference('DefaultClassificationSource') // '';
+    my $ok = eval {
+        my $rule = $self->_split_rule($source) or die 'Fuente o regla ausente';
+        my @lines = length($value) ? _koha_lines( $value, $rule ) : ();
+        @lines = grep { defined && /\S/ } @lines;
+        $forms->{koha} = @lines ? join( "\n", @lines ) : $value;
+        $forms->{rule} = $source . ' / ' . $rule->class_split_rule;
+        1;
+    };
+    unless ($ok) {
+        warn "VisualLabelStudio: no se pudo aplicar la regla de clasificación: $@";
+        $forms->{error} = 'Regla de Koha no disponible. Revise la fuente o elija dividir por espacios.';
+    }
+    return $forms;
 }
 
 sub _marc_fields {
@@ -114,6 +182,8 @@ sub render_pdf {
     my @variants = ( $args{config}{blocks} );
     push @variants, $args{config}{alternate_blocks} if ($args{config}{print_mode} // '') eq 'paired';
     my $needs_marc = grep { $_->{source} =~ /\{\{marc:/ } map { @$_ } @variants;
+    my %split_modes = map { $_->{callnumber_split} => 1 }
+        grep { ( $_->{callnumber_split} // 'none' ) ne 'none' } map { @$_ } @variants;
     my $filename = sprintf 'etiquetas-visuales-lote-%d-%d-etiquetas.pdf',
         $args{batch_id}, scalar(@$items) * scalar(@variants);
 
@@ -125,7 +195,7 @@ sub render_pdf {
         $pdf->Compress(1);
         for my $item (@$items) {
             my $id = $item->{item_number};
-            my $data = eval { $self->item_data( $id, !$needs_marc ) };
+            my $data = eval { $self->item_data( $id, !$needs_marc, \%split_modes ) };
             if (!$data) {
                 warn "VisualLabelStudio: $@" if $@;
                 _fail("No se pudo leer el ejemplar $id.");
@@ -179,7 +249,17 @@ sub _fail {
 sub _draw_block {
     my ( $self, %args ) = @_;
     my $block = $args{block};
-    my $value = _resolve_source( $block->{source}, $args{data} );
+    my $data = $args{data};
+    my $mode = $block->{callnumber_split} // 'none';
+    my $divided = $mode ne 'none' && $block->{type} eq 'text';
+    if ($divided) {
+        my $forms = $data->{callnumber_forms};
+        _fail("Ejemplar $data->{itemnumber}: no se pudo dividir la signatura. Revise la regla o elija dividir por espacios.")
+            unless defined $forms->{$mode};
+        # No alterar la otra etiqueta ni los códigos de barras del mismo ejemplar.
+        $data = { %$data, itemcallnumber => $forms->{$mode} };
+    }
+    my $value = _resolve_source( $block->{source}, $data );
     return unless length($value) || $block->{type} eq 'barcode';
 
     my $x = $args{label_llx} + ( $block->{x} / 100 * $args{label_width} );
@@ -230,8 +310,9 @@ sub _draw_block {
         size     => $block->{font_size},
         min_size => $block->{min_font_size},
         align    => $block->{align},
-        overflow => $block->{overflow},
-        max_lines => $block->{max_lines},
+        overflow => $divided ? 'shrink' : $block->{overflow},
+        max_lines => $divided ? 0 : $block->{max_lines},
+        split_item => $divided ? $data->{itemnumber} : undef,
     );
     $args{pdf}->Add("Q\n");
 }
@@ -282,22 +363,29 @@ sub _draw_text_box {
     my (%args) = @_;
     my $size = $args{size};
     my ( $lines, $capacity, $overflow );
+    my $fixed = defined $args{split_item};
+    # El corte elegido es significativo. Reducir la fuente sin volver a
+    # separar el segundo renglón ni imprimir una signatura truncada.
+    $lines = [ split /\n/, $args{text} ] if $fixed;
 
     while (1) {
         $capacity = int( $args{height} / ( $size * 1.2 ) );
-        if (!$capacity) {
+        if ( !$capacity && !$fixed ) {
             _fail('El bloque es demasiado bajo para el texto. Aumente su altura o reduzca el tamaño de letra.')
                 if $args{overflow} ne 'shrink' || $size <= $args{min_size};
             $size = max( $args{min_size}, min( $args{height} / 1.2, $size - 0.5 ) );
             next;
         }
         $capacity = min( $capacity, $args{max_lines} ) if $args{max_lines};
-        $lines = _wrap_text( $args{text}, $args{pdf}, $args{font}, $size, $args{width} );
+        $lines = _wrap_text( $args{text}, $args{pdf}, $args{font}, $size, $args{width} ) unless $fixed;
         $overflow = @$lines > $capacity
             || grep { _text_width( $args{pdf}, $_, $args{font}, $size ) > $args{width} } @$lines;
         last if !$overflow || $args{overflow} ne 'shrink' || $size <= $args{min_size};
         $size = max( $args{min_size}, $size - 0.5 );
     }
+
+    _fail("Ejemplar $args{split_item}: la signatura dividida no cabe. Amplíe el bloque o reduzca el tamaño mínimo.")
+        if $fixed && $overflow;
 
     if ( $args{overflow} eq 'clip' || $args{overflow} eq 'ellipsis' ) {
         $lines = [ join( ' ', split /\s+/, $args{text} ) ];

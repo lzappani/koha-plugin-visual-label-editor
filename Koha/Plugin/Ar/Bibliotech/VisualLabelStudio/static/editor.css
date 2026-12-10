@@ -249,6 +249,12 @@
     white-space: pre-wrap;
 }
 
+/* Los saltos de la signatura los calcula Koha antes de ajustar la fuente. */
+#labels_visual-editor .vle-canvas-text.split-callnumber {
+    white-space: pre;
+    overflow-wrap: normal;
+}
+
 #labels_visual-editor .vle-canvas-text.overflow-clip {
     text-overflow: clip;
     white-space: nowrap;

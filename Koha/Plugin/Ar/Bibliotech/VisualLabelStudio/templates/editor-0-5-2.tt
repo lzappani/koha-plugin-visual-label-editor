@@ -46,7 +46,7 @@
                     </div>
 
                     <div id="editor-feedback" role="status" aria-live="polite" hidden></div>
-                    <form id="vle-form" data-editor-version="0.5.1" method="post" action="/cgi-bin/koha/plugins/run.pl" autocomplete="off">
+                    <form id="vle-form" data-editor-version="0.5.2" method="post" action="/cgi-bin/koha/plugins/run.pl" autocomplete="off">
                         <input type="hidden" name="class" value="[% CLASS | html %]">
                         <input type="hidden" name="method" value="tool">
                         <input type="hidden" name="action" value="save">
@@ -220,6 +220,17 @@
                                                     </select>
                                                 </div>
 
+                                                <div id="callnumber-options" class="vle-field" hidden>
+                                                    <label for="prop-callnumber-split">División de la signatura</label>
+                                                    <select id="prop-callnumber-split" aria-describedby="callnumber-hint">
+                                                        <option value="none">Sin dividir</option>
+                                                        <option value="koha">Según la regla de Koha</option>
+                                                        <option value="spaces">En cada espacio</option>
+                                                        <option value="first">Solo en el primer espacio</option>
+                                                    </select>
+                                                    <span id="callnumber-hint" class="hint" aria-live="polite"></span>
+                                                </div>
+
                                                 <div id="prop-marc-row" class="row g-2" hidden>
                                                     <div class="col-8 vle-field">
                                                         <label for="prop-marc-tag">Etiqueta MARC</label>
@@ -270,7 +281,7 @@
                                                                     <option value="right">Derecha</option>
                                                                 </select>
                                                             </div>
-                                                            <div class="col-6 vle-field">
+                                                            <div id="overflow-options" class="col-6 vle-field">
                                                                 <label for="prop-overflow">Si no entra</label>
                                                                 <select id="prop-overflow">
                                                                     <option value="shrink">Reducir el texto</option>
@@ -283,7 +294,7 @@
                                                                 <label for="prop-min-font-size">Tamaño mínimo</label>
                                                                 <input id="prop-min-font-size" type="number" min="2" max="72" step="0.5">
                                                             </div>
-                                                            <div class="col-6 vle-field">
+                                                            <div id="line-limit-options" class="col-6 vle-field">
                                                                 <label for="prop-max-lines">Máximo de líneas</label>
                                                                 <input id="prop-max-lines" type="number" min="0" max="50" step="1">
                                                                 <span class="hint">0 = automático</span>

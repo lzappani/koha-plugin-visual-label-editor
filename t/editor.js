@@ -70,15 +70,41 @@ async function test() {
     get("batch-select").value = 2;
     get("batch-select").fire("change");
     get("start-label").value = 7;
-    requests[1].reply({ title: "Última muestra" });
+    requests[1].reply({
+        title: "Última muestra", itemcallnumber: "821.1 ÑAN v.1",
+        callnumber_forms: { spaces: "821.1\nÑAN\nv.1", first: "821.1\nÑAN v.1", koha: "821.1 ÑAN\nv.1", rule: "udc / prueba" },
+    });
     await new Promise(setImmediate);
     requests[0].reply({ title: "Muestra vieja" });
     await new Promise(setImmediate);
     assert.equal(canvas.children[0].children[0].textContent, "Última muestra");
+    const chooseDivision = (value) => {
+        get("prop-callnumber-split").value = value;
+        get("prop-callnumber-split").fire("change");
+    };
+    const signature = () => canvas.children[2].children[0].textContent;
+    assert.equal(get("callnumber-options").hidden, true);
+    get("block-list").children[2].children[0].onclick();
+    assert.equal(get("callnumber-options").hidden, false);
+    assert.equal(signature(), "821.1 ÑAN v.1");
+    chooseDivision("spaces");
+    assert.equal(signature(), "821.1\nÑAN\nv.1");
+    assert.equal(get("line-limit-options").hidden, true);
+    chooseDivision("none");
+    assert.equal(get("line-limit-options").hidden, false);
+    chooseDivision("koha");
+    assert.equal(signature(), "821.1 ÑAN\nv.1");
+    assert.match(get("callnumber-hint").textContent, /udc \/ prueba/);
     get("paired-mode").checked = true;
     get("paired-mode").fire("change");
     assert.match(get("batch-output-summary").textContent, /26 etiquetas/);
     get("variant-alternate").onclick();
+    get("block-list").children[2].children[0].onclick();
+    chooseDivision("first");
+    assert.equal(signature(), "821.1\nÑAN v.1");
+    get("prop-prefix").value = "Ref. ";
+    get("prop-prefix").fire("input");
+    assert.equal(signature(), "Ref. 821.1\nÑAN v.1");
     const node = canvas.children[0];
     node.setPointerCapture = () => assert.ok(canvas.children.includes(node));
     const pointer = { isPrimary: true, button: 0, pointerId: 4, clientX: 10, clientY: 10 };
@@ -95,11 +121,16 @@ async function test() {
     assert.equal(requests.length, 3, "un solo POST para dos envíos simultáneos");
     assert.equal(requests[2].url, "/run.pl");
     const config = JSON.parse(requests[2].options.body.get("config_json"));
+    assert.equal(config.blocks[2].callnumber_split, "koha");
+    assert.equal(config.alternate_blocks[2].callnumber_split, "first");
     assert.equal(config.blocks[0].x, 5);
     assert.equal(config.alternate_blocks[0].x, 7);
     requests[2].reply({ design: { config, design_id: 8, template_id: 1, revision: "rev1", name: "Diseño" } });
     await saving;
     assert.equal(form.inert, false);
+    assert.equal(signature(), "Ref. 821.1\nÑAN v.1");
+    get("block-list").children[2].children[0].onclick();
+    assert.equal(get("prop-callnumber-split").value, "first");
     assert.equal(get("variant-alternate")["aria-pressed"], "true");
     get("download-pdf").onclick();
     const query = new URL(opened.pop(), "http://localhost").searchParams;
@@ -113,7 +144,11 @@ async function test() {
     assert.match(get("editor-feedback").textContent, /Otra sesión/);
     get("download-pdf").onclick();
     assert.equal(opened.length, 0);
-    console.log("Editor: interacción, muestras, dos variantes, guardado, conflictos y exportación correctos.");
+    get("prop-content-field").value = "title";
+    get("prop-content-field").fire("change");
+    assert.equal(get("callnumber-options").hidden, true);
+    assert.equal(get("prop-callnumber-split").value, "none");
+    console.log("Editor: división de signaturas, interacción, muestras, dos variantes, guardado, conflictos y exportación correctos.");
 }
 
 test().catch(error => { console.error(error); process.exitCode = 1; });

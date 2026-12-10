@@ -26,7 +26,7 @@ use Scalar::Util qw(looks_like_number);
 use Koha::Plugin::Ar::Bibliotech::VisualLabelStudio::Renderer;
 use Koha::Plugin::Ar::Bibliotech::VisualLabelStudio::Text qw(normalize_structure normalize_text);
 
-our $VERSION = '0.5.1';
+our $VERSION = '0.5.2';
 our $metadata = {
     name            => 'Editor visual de etiquetas',
     author          => 'Bibliotech',
@@ -479,7 +479,12 @@ sub _sanitize_blocks {
         my $height = _bounded_number( $block->{height}, 1, 100 - $y, 20 );
         my $source = _trimmed( $block->{source}, 2000 );
         _reject('El contenido del elemento está vacío.') unless length $source;
+        my $split = $block->{callnumber_split} // 'none';
+        _reject('División de signatura inválida.')
+            unless !ref($split) && $split =~ /\A(?:none|koha|spaces|first)\z/;
+        $split = 'none' unless $type eq 'text' && index( $source, '{{itemcallnumber}}' ) >= 0;
         push @clean_blocks, {
+            callnumber_split => $split,
             id            => $id,
             type          => $type,
             x             => $x,

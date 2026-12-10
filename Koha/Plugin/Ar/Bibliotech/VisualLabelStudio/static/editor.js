@@ -8,7 +8,7 @@
     const boot = JSON.parse(bootstrapNode?.value || "{}");
     const $ = (id) => document.getElementById(id);
     const form = $("vle-form");
-    if (!boot.version || !form || form.dataset.editorVersion !== boot.version || !$("paired-mode") || !$("save-design")) {
+    if (!boot.version || !form || form.dataset.editorVersion !== boot.version || !$("paired-mode") || !$("prop-callnumber-split") || !$("save-design")) {
         const alert = document.createElement("div");
         alert.className = "alert alert-danger";
         alert.textContent = "Koha cargó archivos de distintas versiones. Vuelva a abrir el editor o avise a TIC.";
@@ -67,6 +67,7 @@
             author: "Apellido, Nombre",
             barcode: "000012345678",
             itemcallnumber: "82-3 BOR",
+            callnumber_forms: { spaces: "82-3\nBOR", first: "82-3\nBOR", koha: "82-3\nBOR", rule: "ejemplo" },
             itemtype: "Libro",
             isbn: "978-950-00-0000-0",
             homebranch: "Biblioteca escolar",
@@ -94,7 +95,7 @@
             id, type, x, y, width, height, source,
             font: "H", font_size: 8, min_font_size: 5,
             align: "left", overflow: "shrink", max_lines: 0,
-            show_value: false,
+            show_value: false, callnumber_split: "none",
         }, overrides);
     }
 
@@ -293,7 +294,7 @@
                 left: `${item.x}%`, top: `${item.y}%`, width: `${item.width}%`, height: `${item.height}%`,
             });
 
-            const value = resolveSource(item.source);
+            const value = resolveSource(item);
             if (item.type === "barcode") {
                 const barcode = document.createElement("div");
                 barcode.className = "vle-canvas-barcode";
@@ -311,7 +312,7 @@
                 node.append(barcode);
             } else {
                 const text = document.createElement("div");
-                text.className = `vle-canvas-text overflow-${item.overflow}`;
+                text.className = isDivided(item) ? "vle-canvas-text split-callnumber" : `vle-canvas-text overflow-${item.overflow}`;
                 text.textContent = value;
                 const initialPx = Math.max(4, item.font_size / state.pointsPerPixel);
                 applyFont(text, item, initialPx);
@@ -351,7 +352,7 @@
             const content = node.querySelector(".vle-canvas-text, .vle-barcode-value");
             if (!item || !content) return;
             const initialOverflow = content.scrollWidth > content.clientWidth + 1 || content.scrollHeight > content.clientHeight + 1;
-            if (item.type === "text" && item.overflow === "shrink" && initialOverflow) {
+            if (item.type === "text" && (isDivided(item) || item.overflow === "shrink") && initialOverflow) {
                 const minPx = Math.max(3, item.min_font_size / state.pointsPerPixel);
                 let size = parseFloat(content.style.fontSize);
                 while (size > minPx && (content.scrollWidth > content.clientWidth + 1 || content.scrollHeight > content.clientHeight + 1)) {
@@ -359,7 +360,7 @@
                     content.style.fontSize = `${size}px`;
                 }
             }
-            if (item.max_lines > 0 && item.type === "text") {
+            if (!isDivided(item) && item.max_lines > 0 && item.type === "text") {
                 content.style.display = "-webkit-box";
                 content.style.webkitBoxOrient = "vertical";
                 content.style.webkitLineClamp = String(item.max_lines);
@@ -432,6 +433,26 @@
         };
     }
 
+    function isDivided(item) {
+        return item.type === "text" && item.callnumber_split !== "none" && item.source.includes("{{itemcallnumber}}");
+    }
+
+    function renderDivisionHint() {
+        const mode = $("prop-callnumber-split").value;
+        const forms = state.sample.callnumber_forms;
+        const hint = $("callnumber-hint");
+        if (mode === "none") {
+            hint.textContent = "Conserva la signatura tal como se cargó.";
+            return;
+        }
+        if (mode === "koha" && !forms?.rule) {
+            hint.textContent = forms?.error || "No se pudo consultar la regla de Koha.";
+            return;
+        }
+        const rule = mode === "koha" ? `Regla de la muestra (${forms.rule}). ` : "";
+        hint.textContent = rule + "La letra se reduce hasta el tamaño mínimo para respetar los saltos.";
+    }
+
     function renderProperties() {
         const item = currentBlock();
         $("empty-properties").hidden = Boolean(item);
@@ -439,6 +460,11 @@
         if (!item) return;
         const descriptor = sourceDescriptor(item.source);
         $("prop-content-field").value = descriptor.kind;
+        $("callnumber-options").hidden = item.type !== "text" || descriptor.kind !== "itemcallnumber";
+        $("prop-callnumber-split").value = item.callnumber_split;
+        $("overflow-options").hidden = isDivided(item);
+        $("line-limit-options").hidden = isDivided(item);
+        renderDivisionHint();
         $("prop-marc-tag").value = descriptor.tag || "245";
         $("prop-marc-code").value = descriptor.code || "a";
         $("prop-fixed-text").value = descriptor.text || "";
@@ -483,10 +509,14 @@
         updateSelected("source", sourceFromControls());
     }
 
-    function resolveSource(source) {
-        return String(source ?? "")
+    function resolveSource(item) {
+        const sample = state.sample;
+        const callnumber = isDivided(item)
+            ? sample.callnumber_forms?.[item.callnumber_split] ?? sample.itemcallnumber
+            : sample.itemcallnumber;
+        return String(item.source ?? "")
             .replace(/\{\{marc:(\d{3})([0-9A-Za-z])\}\}/g, (_all, tag, code) => state.sample.marc?.[`${tag}${code}`] ?? "")
-            .replace(/\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}/g, (_all, key) => state.sample[key] ?? "");
+            .replace(/\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}/g, (_all, key) => (key === "itemcallnumber" ? callnumber : sample[key]) ?? "");
     }
 
     function selectBlock(id) {
@@ -603,6 +633,7 @@
         const batchId = $("batch-select").value;
         if (!batchId) {
             state.sample = defaultSample();
+            renderDivisionHint();
             renderCanvas();
             return;
         }
@@ -623,6 +654,7 @@
             state.sample = defaultSample();
             window.alert(`${error.message}. Se usará información de ejemplo.`);
         }
+        renderDivisionHint();
         renderCanvas();
     }
 
@@ -661,7 +693,12 @@
         $("add-barcode").onclick = () => addBlock("barcode");
         $("duplicate-block").onclick = duplicateBlock;
         $("delete-block").onclick = deleteBlock;
+        $("prop-callnumber-split").addEventListener("change", (event) => {
+            updateSelected("callnumber_split", event.target.value);
+            renderProperties();
+        });
         $("prop-content-field").addEventListener("change", (event) => {
+            if (currentBlock() && event.target.value !== "itemcallnumber") currentBlock().callnumber_split = "none";
             if (event.target.value === "marc") {
                 $("prop-marc-tag").value = "245";
                 $("prop-marc-code").value = "a";

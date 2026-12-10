@@ -9,6 +9,7 @@ use utf8;
 use CGI;
 use C4::Auth ();
 use Koha::Database;
+use Koha::ClassSplitRule;
 use C4::Templates ();
 use C4::Context;
 use C4::Creators qw(get_all_profiles get_all_templates get_batch_summary);
@@ -29,7 +30,7 @@ my $plugin = Koha::Plugin::Ar::Bibliotech::VisualLabelStudio->new(
     }
 );
 ok( $plugin, 'la identidad estable se instancia' );
-is( $plugin->get_metadata->{version}, '0.5.1', 'la versión activa es 0.5.1' );
+is( $plugin->get_metadata->{version}, '0.5.2', 'la versión activa es 0.5.2' );
 is(
     $plugin->_design_table,
     'koha_plugin_ar_bibliotech_visuallabeleditor_visual_designs',
@@ -66,7 +67,7 @@ like( $html, qr/const bootstrapNode/, 'el JavaScript se entrega dentro de la res
 unlike( $html, qr{src="/plugin/}, 'la respuesta no depende del alias HTTP de plugins' );
 unlike( $html, qr/[ÃÂ][^\s<]/, 'la respuesta no contiene mojibake en los datos editables' );
 
-for my $id (qw(paired-mode variant-switch batch-output-summary save-design)) {
+for my $id (qw(paired-mode variant-switch batch-output-summary save-design prop-callnumber-split)) {
     ok( index( $html, qq{id="$id"} ) >= 0, "HTML actualizado: $id" );
 }
 set_branch($branch);
@@ -99,6 +100,35 @@ my $renderer = Koha::Plugin::Ar::Bibliotech::VisualLabelStudio::Renderer->new;
 my $sample   = $renderer->item_data( $items->[0]{item_number} );
 ok( $sample->{itemnumber} && exists $sample->{title}, 'el renderer lee los datos de un ejemplar' );
 
+# Probar distintos esquemas en memoria sin cambiar registros ni reglas de Koha.
+my $splitter = Koha::Plugin::Ar::Bibliotech::VisualLabelStudio::Renderer->new;
+for my $routine (qw(Generic Dewey LCC RegEx)) {
+    my $rule = Koha::ClassSplitRule->new({ class_split_rule => 'prueba', split_routine => $routine });
+    $rule->regexs([q{s/ +/\n/g}]) if $routine eq 'RegEx';
+    $splitter->{rules}{$routine} = $rule;
+}
+my $forms = $splitter->_callnumber_forms('  821.134.2   BOR v.1  ', 'Generic', 1);
+is( $forms->{koha}, "821.134.2\nBOR\nv.1", 'regla Generic activa para CDU' );
+is( $forms->{first}, "821.134.2\nBOR v.1", 'solo primer espacio, con volumen' );
+is( $forms->{spaces}, "821.134.2\nBOR\nv.1", 'grupos de espacios producen un único corte' );
+is( $splitter->_callnumber_forms('82-3', 'Generic', 1)->{spaces}, '82-3', 'signatura sin espacios' );
+is( $splitter->_callnumber_forms('0', 'Generic', 1)->{first}, '0', 'signatura cero' );
+is( $splitter->_callnumber_forms('', 'Generic', 1)->{koha}, '', 'signatura vacía' );
+is( $splitter->_callnumber_forms('821.1 ÑAN', 'RegEx', 1)->{koha}, "821.1\nÑAN", 'regla RegEx de Koha' );
+is( $splitter->_callnumber_forms('531.1 MOD', 'Dewey', 1)->{koha}, "531.1\nMOD", 'regla Dewey' );
+like( $splitter->_callnumber_forms('HE8700.7 .P6T44 1983', 'LCC', 1)->{koha}, qr/\n/, 'regla LCC' );
+my $udc = $renderer->_split_rule('udc');
+if ( $udc && $udc->split_routine eq 'Generic' ) {
+    is( $renderer->_callnumber_forms('821.134.2 BOR', 'udc', 1)->{koha},
+        "821.134.2\nBOR", 'CDU con la regla Generic de la base del laboratorio' );
+}
+my $default = C4::Context->preference('DefaultClassificationSource');
+if ( $default && Koha::ClassSources->find($default) ) {
+    like( $renderer->_callnumber_forms('531.1 MOD', '', 1)->{rule}, qr/^\Q$default\E \/ /,
+        'consulta la fuente de clasificación predeterminada si falta la del ejemplar' );
+}
+my $unsplit = $renderer->item_data( $items->[0]{item_number}, 1, {} );
+ok( !exists $unsplit->{callnumber_forms}, 'diseños anteriores no requieren consultas de clasificación' );
 my $config = {
     version     => 2,
     print_mode  => 'paired',
@@ -234,6 +264,32 @@ for my $value ('', '4006381333930', '400638133393', '400638133393x') {
     is( scalar(() = $content =~ m{/Type\s*/Page\b}g), 2, 'dos páginas físicas' );
 }
 my $sanitize = $plugin->can('_sanitize_config');
+my $call_block = { type => 'text', source => 'Ref. {{itemcallnumber}} (1)', callnumber_split => 'first',
+    width => 95, height => 90, max_lines => 1, overflow => 'ellipsis' };
+my $block = $sanitize->({ blocks => [$call_block] })->{blocks}[0];
+is( $block->{callnumber_split}, 'first', 'se conserva la división de signatura' );
+ok( !eval { $sanitize->({ blocks => [{ %$call_block, callnumber_split => 'bad' }] }); 1 },
+    'rechaza un modo de división desconocido' );
+is( $sanitize->({ blocks => [{ %$call_block, type => 'barcode' }] })->{blocks}[0]{callnumber_split},
+    'none', 'el código de barras nunca recibe saltos de línea' );
+is( $updated->{config}{blocks}[0]{callnumber_split}, 'none', 'los diseños anteriores mantienen la signatura original' );
+{
+    package TestLines;
+    sub Add {}
+    sub Font {}
+    sub FontSize {}
+    sub StrWidth { return length($_[1]) * $_[3] * 0.5 }
+    sub Text { push @{ $_[0]{lines} }, $_[3] }
+}
+my $out = bless { lines => [] }, 'TestLines';
+my $data = { itemnumber => 42, itemcallnumber => '821.134.2 BOR v.1', callnumber_forms => $forms };
+my %draw = ( pdf => $out, data => $data, block => $block,
+    label_llx => 0, label_lly => 0, label_width => 100, label_height => 50 );
+$renderer->_draw_block(%draw);
+is_deeply( $out->{lines}, [ 'Ref. 821.134.2', 'BOR v.1 (1)' ], 'respeta los dos renglones y los textos anterior y posterior' );
+is( $data->{itemcallnumber}, '821.134.2 BOR v.1', 'la segunda etiqueta conserva la signatura original' );
+ok( !eval { $renderer->_draw_block(%draw, label_height => 4); 1 }
+    && ref($@) eq 'HASH' && $@->{message} =~ /Ejemplar 42/, 'evita imprimir signaturas incompletas' );
 my $blocks = $sanitize->({ blocks => [ map { +{ id => $_, source => '0', x => 98, y => 95 } } qw(a a a-2) ] })->{blocks};
 is( $blocks->[0]{source}, '0', 'conserva texto cero' );
 is( $blocks->[0]{width}, 2, 'el ancho por defecto respeta el margen' );

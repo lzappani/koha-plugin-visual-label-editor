@@ -3,6 +3,18 @@
 Este archivo registra los cambios visibles para quienes instalan o administran
 el plugin.
 
+## 0.5.2 — 2026-12-10
+
+- El bloque de signatura topográfica admite la regla de división de Koha,
+  un corte en cada espacio o un corte solo en el primero. La configuración
+  puede ser distinta en cada una de las dos etiquetas del ejemplar.
+- Para CDU con la regla Generic, el editor aplica la rutina directamente.
+  No hace falta crear una regla adicional en Koha.
+- La vista previa y el PDF usan los mismos cortes. Si la signatura completa
+  no cabe al tamaño mínimo, la exportación avisa qué ejemplar revisar.
+- Los diseños anteriores conservan su formato hasta que se seleccione una
+  división. Se mantienen la clase, el espacio de nombres y la tabla de diseños.
+
 ## 0.5.1 — 2026-12-10
 
 - Plantilla de interfaz identificada por versión dentro del KPZ para impedir

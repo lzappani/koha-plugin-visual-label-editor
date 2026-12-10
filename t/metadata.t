@@ -54,7 +54,7 @@ like( $template_source, qr/editor_css\s*\|\s*\$raw/, 'el CSS se integra en la re
 like( $template_source, qr/editor_js\s*\|\s*\$raw/, 'el JavaScript se integra en la respuesta del plugin' );
 
 like( $template_source, qr/data-editor-version="\Q$version\E"/, 'la plantilla corresponde al módulo' );
-for my $id (qw(paired-mode variant-switch batch-output-summary save-design design-revision)) {
+for my $id (qw(paired-mode variant-switch batch-output-summary save-design design-revision prop-callnumber-split callnumber-hint)) {
     like( $template_source, qr/id="\Q$id\E"/, "control requerido: $id" );
 }
 done_testing;
